@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.ContentUris
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.MediaStore
 import java.time.Instant
 import java.time.LocalDate
@@ -58,14 +59,22 @@ fun sampleSizeFor(width: Int, height: Int, maxEdge: Int): Int {
     return sample
 }
 
-fun readMedia(resolver: ContentResolver, images: Boolean, videos: Boolean): List<MediaEntry> {
+fun readMedia(resolver: ContentResolver, images: Boolean, videos: Boolean, trashed: Boolean = false): List<MediaEntry> {
+    if (trashed && Build.VERSION.SDK_INT < 30) return emptyList()
     val results = mutableListOf<MediaEntry>()
     fun read(collection: Uri) {
         val columns = arrayOf("_id", "_display_name", "bucket_display_name", "mime_type",
             "datetaken", "date_added", "_size", "width", "height", "bucket_id") +
             if (Build.VERSION.SDK_INT >= 29) arrayOf("volume_name", "relative_path") else emptyArray()
-        resolver.query(collection, columns, null, null, null)?.use { c ->
+        val projection = if (trashed) columns + MediaStore.MediaColumns.IS_TRASHED else columns
+        val cursor = if (Build.VERSION.SDK_INT >= 30 && trashed) {
+            resolver.query(collection, projection, Bundle().apply {
+                putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
+            }, null)
+        } else resolver.query(collection, projection, null, null, null)
+        cursor?.use { c ->
             while (c.moveToNext()) {
+                if (trashed && c.getInt(c.getColumnIndexOrThrow(MediaStore.MediaColumns.IS_TRASHED)) != 1) continue
                 val label = c.getString(2) ?: "Other"
                 val volume = if (Build.VERSION.SDK_INT >= 29) c.getString(10) else null
                 val path = if (Build.VERSION.SDK_INT >= 29) c.getString(11) else null
