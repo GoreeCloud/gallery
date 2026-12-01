@@ -37,10 +37,10 @@ enum class CropRatio(val label: String, val w: Int, val h: Int) {
     Portrait("3:4", 3, 4), Wide("16:9", 16, 9), Freeform("Freeform", 0, 0)
 }
 data class EditSpec(val quarterTurns: Int = 0, val mirror: Boolean = false, val square: Boolean = false,
-    val ratio: CropRatio = CropRatio.Original, val brightness: Int = 0, val contrast: Int = 0, val saturation: Int = 0, val freeform: FreeformCrop = FreeformCrop()) {
-    init { require(brightness in -100..100 && contrast in -100..100 && saturation in -100..100) }
+    val ratio: CropRatio = CropRatio.Original, val brightness: Int = 0, val contrast: Int = 0, val saturation: Int = 0, val freeform: FreeformCrop = FreeformCrop(), val warmth: Int = 0) {
+    init { require(brightness in -100..100 && contrast in -100..100 && saturation in -100..100 && warmth in -100..100) }
     val cropRatio get() = if (square) CropRatio.Square else ratio
-    val adjusted get() = brightness != 0 || contrast != 0 || saturation != 0
+    val adjusted get() = brightness != 0 || contrast != 0 || saturation != 0 || warmth != 0
     fun rotate() = copy(quarterTurns = (quarterTurns + 1) % 4, freeform = FreeformCrop())
     fun flip() = copy(mirror = !mirror, freeform = FreeformCrop())
     fun crop() = copy(square = !square, ratio = CropRatio.Original)
@@ -102,10 +102,11 @@ private fun transformPhoto(source: Bitmap, spec: EditSpec): Bitmap {
     if (oriented !== source && oriented !== cropped) oriented.recycle()
     if (!spec.adjusted) return cropped
     val (gain, shift) = toneParameters(spec)
+    val tint = spec.warmth * 0.6f
     val color = ColorMatrix().apply {
         setSaturation(1f + spec.saturation / 100f)
         postConcat(ColorMatrix(floatArrayOf(
-            gain,0f,0f,0f,shift, 0f,gain,0f,0f,shift, 0f,0f,gain,0f,shift, 0f,0f,0f,1f,0f)))
+            gain,0f,0f,0f,shift+tint, 0f,gain,0f,0f,shift, 0f,0f,gain,0f,shift-tint, 0f,0f,0f,1f,0f)))
     }
     val adjusted = Bitmap.createBitmap(cropped.width, cropped.height, Bitmap.Config.ARGB_8888)
     Canvas(adjusted).drawBitmap(cropped, 0f, 0f, Paint().apply { colorFilter = ColorMatrixColorFilter(color) })
@@ -153,7 +154,13 @@ private fun saveNewCopy(resolver: ContentResolver, original: Uri, spec: EditSpec
 fun PhotoEditor(entry: MediaEntry, onClose: () -> Unit, onSaved: () -> Unit) {
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
-    var spec by remember(entry.uri) { mutableStateOf(EditSpec()) }
+    var history by remember(entry.uri) { mutableStateOf(EditHistory()) }
+    val spec = history.current
+    var filtersOpen by remember(entry.uri) { mutableStateOf(false) }
+    fun edit(next: EditSpec, gesture: String? = null) {
+        history = history.commit(next, gesture)
+    }
+    fun finishGesture() { history = history.finishGesture() }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val requestedPreview = spec
@@ -179,33 +186,51 @@ fun PhotoEditor(entry: MediaEntry, onClose: () -> Unit, onSaved: () -> Unit) {
                 preview?.let { Image(it.asImageBitmap(), "Edited photo preview", Modifier.fillMaxWidth().height(220.dp), contentScale = ContentScale.Fit) }
                     ?: Text("Preview loading or unavailable")
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = spec.quarterTurns != 0, enabled = !saving, onClick = { spec = spec.rotate() }, label = { Text("Rotate") })
-                    FilterChip(selected = spec.mirror, enabled = !saving, onClick = { spec = spec.flip() }, label = { Text("Flip") })
+                    FilterChip(selected = spec.quarterTurns != 0, enabled = !saving, onClick = { edit(spec.rotate()) }, label = { Text("Rotate") })
+                    FilterChip(selected = spec.mirror, enabled = !saving, onClick = { edit(spec.flip()) }, label = { Text("Flip") })
                     TextButton(enabled = !saving, onClick = {
                         val next = CropRatio.entries[(spec.cropRatio.ordinal + 1) % CropRatio.entries.size]
-                        spec = spec.copy(square = false, ratio = next, freeform = FreeformCrop())
+                        edit(spec.copy(square = false, ratio = next, freeform = FreeformCrop()))
                     }) { Text(spec.cropRatio.label) }
                 }
                 Text("Crop ratio: " + spec.cropRatio.label + " (tap ratio to change)")
                 if (spec.cropRatio == CropRatio.Freeform) {
                     Text("Adjust each edge; rotate or flip resets the crop.")
-                    CropEdgeSlider("Left", spec.freeform.left, 100 - spec.freeform.right - 10, !saving) {
-                        spec = spec.copy(freeform = spec.freeform.copy(left = it))
+                    CropEdgeSlider("Left", spec.freeform.left, 100 - spec.freeform.right - 10, !saving, ::finishGesture) {
+                        edit(history.current.copy(freeform = history.current.freeform.copy(left = it)), "left")
                     }
-                    CropEdgeSlider("Right", spec.freeform.right, 100 - spec.freeform.left - 10, !saving) {
-                        spec = spec.copy(freeform = spec.freeform.copy(right = it))
+                    CropEdgeSlider("Right", spec.freeform.right, 100 - spec.freeform.left - 10, !saving, ::finishGesture) {
+                        edit(history.current.copy(freeform = history.current.freeform.copy(right = it)), "right")
                     }
-                    CropEdgeSlider("Top", spec.freeform.top, 100 - spec.freeform.bottom - 10, !saving) {
-                        spec = spec.copy(freeform = spec.freeform.copy(top = it))
+                    CropEdgeSlider("Top", spec.freeform.top, 100 - spec.freeform.bottom - 10, !saving, ::finishGesture) {
+                        edit(history.current.copy(freeform = history.current.freeform.copy(top = it)), "top")
                     }
-                    CropEdgeSlider("Bottom", spec.freeform.bottom, 100 - spec.freeform.top - 10, !saving) {
-                        spec = spec.copy(freeform = spec.freeform.copy(bottom = it))
+                    CropEdgeSlider("Bottom", spec.freeform.bottom, 100 - spec.freeform.top - 10, !saving, ::finishGesture) {
+                        edit(history.current.copy(freeform = history.current.freeform.copy(bottom = it)), "bottom")
                     }
                 }
-                AdjustmentSlider("Brightness", spec.brightness, !saving) { spec = spec.copy(brightness = it) }
-                AdjustmentSlider("Contrast", spec.contrast, !saving) { spec = spec.copy(contrast = it) }
-                AdjustmentSlider("Saturation", spec.saturation, !saving) { spec = spec.copy(saturation = it) }
-                TextButton(enabled = !saving && spec != EditSpec(), onClick = { spec = EditSpec() }) { Text("Reset edits") }
+                AdjustmentSlider("Brightness", spec.brightness, !saving, ::finishGesture) { edit(history.current.copy(brightness = it), "brightness") }
+                AdjustmentSlider("Contrast", spec.contrast, !saving, ::finishGesture) { edit(history.current.copy(contrast = it), "contrast") }
+                AdjustmentSlider("Saturation", spec.saturation, !saving, ::finishGesture) { edit(history.current.copy(saturation = it), "saturation") }
+                AdjustmentSlider("Warmth", spec.warmth, !saving, ::finishGesture) { edit(history.current.copy(warmth = it), "warmth") }
+                Box {
+                    OutlinedButton(enabled = !saving, onClick = { filtersOpen = true }) {
+                        Text("Filter: " + (PhotoFilter.entries.firstOrNull { it.matches(spec) }?.label ?: "Custom"))
+                    }
+                    DropdownMenu(expanded = filtersOpen, onDismissRequest = { filtersOpen = false }) {
+                        PhotoFilter.entries.forEach { preset ->
+                            DropdownMenuItem(text = { Text(preset.label) }, onClick = {
+                                filtersOpen = false
+                                edit(preset.applyTo(history.current))
+                            })
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(enabled = !saving && history.past.isNotEmpty(), onClick = { history = history.undo() }) { Text("Undo") }
+                    TextButton(enabled = !saving && history.future.isNotEmpty(), onClick = { history = history.redo() }) { Text("Redo") }
+                    TextButton(enabled = !saving && spec != EditSpec(), onClick = { edit(EditSpec()) }) { Text("Reset") }
+                }
                 Text("Saves a new JPEG (up to 2048 pixels on the longest edge) in Pictures/GoreeCloud Gallery. Original remains unchanged. Transparency, animation and original embedded metadata are not preserved.", style = MaterialTheme.typography.bodySmall)
                 if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -232,17 +257,17 @@ fun PhotoEditor(entry: MediaEntry, onClose: () -> Unit, onSaved: () -> Unit) {
 
 
 @Composable
-private fun AdjustmentSlider(label: String, value: Int, enabled: Boolean, onChange: (Int) -> Unit) {
+private fun AdjustmentSlider(label: String, value: Int, enabled: Boolean, onFinished: () -> Unit, onChange: (Int) -> Unit) {
     Text("$label: $value")
     Slider(value = value.toFloat(), onValueChange = { onChange(it.roundToInt()) },
-        valueRange = -100f..100f, steps = 19, enabled = enabled,
+        valueRange = -100f..100f, steps = 19, enabled = enabled, onValueChangeFinished = onFinished,
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = label })
 }
 
 @Composable
-private fun CropEdgeSlider(label: String, value: Int, maximum: Int, enabled: Boolean, onChange: (Int) -> Unit) {
+private fun CropEdgeSlider(label: String, value: Int, maximum: Int, enabled: Boolean, onFinished: () -> Unit, onChange: (Int) -> Unit) {
     Text("$label trim: $value%")
     Slider(value = value.toFloat(), onValueChange = { onChange(it.roundToInt().coerceIn(0, maximum)) },
-        valueRange = 0f..maximum.coerceAtLeast(1).toFloat(), enabled = enabled && maximum > 0,
+        valueRange = 0f..maximum.coerceAtLeast(1).toFloat(), enabled = enabled && maximum > 0, onValueChangeFinished = onFinished,
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = "$label crop edge" })
 }

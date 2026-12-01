@@ -31,3 +31,6 @@ Photo editor adds bounded brightness, contrast, saturation and centered Original
 
 ### Freeform crop and duplicate comparison
 Freeform crop provides independently adjustable percentage trims on all four edges with bounded nonempty output and a live save-copy preview. Rotation/flip resets the trims. Duplicate review provides two local thumbnails, names, albums, byte sizes, favorite markers and paged match/group navigation; no recommendations to delete and no file writes. Device acceptance remains pending.
+
+### Edit history and local filters
+Undo and redo retain up to 50 preceding edit snapshots in memory for the current editor session. Slider gestures are coalesced; a new edit after undo discards the redo branch. Reset is undoable. Natural, Vivid, Soft, Monochrome, Warm, Cool and Fade presets set tone adjustments without changing crop or orientation. Warmth is independently adjustable. No bitmap history or edit-state persistence; saved output is still an explicit new JPEG copy. Device acceptance remains pending.
