@@ -10,4 +10,3 @@ navigation and palette test sources are copied **without edits**. The
 `UPSTREAM.md` file is consumer-added provenance. Depend on this module locally;
 do not import runtime source from the network at build time. Independent
 AndroidX / Google Maven dependencies retain their upstream licenses.
-

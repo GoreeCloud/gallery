@@ -16,6 +16,7 @@ import android.widget.MediaController
 import android.widget.VideoView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.IntentSenderRequest
@@ -65,7 +66,7 @@ private fun Activity.permissions(): Array<String> = when {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Gallery(revision: Int, refresh: () -> Unit) {
-    val activity = LocalContext.current as Activity
+    val activity = LocalActivity.current ?: return
     val prefs = remember { activity.getSharedPreferences("gallery-local", 0) }
     var favorites by remember { mutableStateOf(prefs.getStringSet("favorites", emptySet())!!.toSet()) }
     var tab by remember { mutableStateOf("Photos") }
