@@ -25,8 +25,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -214,8 +214,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             onDismissRequest = { duplicatesOpen = false },
             title = { Text("Exact duplicate review") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Read-only comparison of accessible file bytes. No deletion, upload or saved fingerprints. Same-size candidates only; scans up to 500 candidates and 1 GB.")
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Read-only comparison of accessible file bytes. No deletion, upload or saved fingerprints. Same-size candidates only; scans up to 500 candidates and 1 GiB.")
                     if (duplicateScanning) {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                         Text("Checking files locally…")
@@ -227,17 +227,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                             style = MaterialTheme.typography.bodySmall)
                         Text("Matches concern Android-accessible bytes, not necessarily unredacted originals. No-match results do not prove the entire library is duplicate-free.",
                             style = MaterialTheme.typography.bodySmall)
-                        LazyColumn(Modifier.heightIn(max = 280.dp)) {
-                            items(result.groups) { group ->
-                                Text("${group.size} matching items", style = MaterialTheme.typography.titleSmall)
-                                group.forEach { entry ->
-                                    Text(entry.name + " • " + entry.album,
-                                        maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(vertical = 3.dp))
-                                }
-                                HorizontalDivider()
-                            }
-                        }
+                        DuplicateComparison(result.groups, favorites)
                     }
                 }
             },
@@ -493,7 +483,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
 }
 
 @Composable
-private fun Thumbnail(entry: MediaEntry, modifier: Modifier) {
+internal fun Thumbnail(entry: MediaEntry, modifier: Modifier) {
     val resolver = LocalContext.current.contentResolver
     val bitmap by produceState<Bitmap?>(null, entry.uri) {
         value = null

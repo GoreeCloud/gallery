@@ -34,15 +34,15 @@ import kotlin.math.roundToInt
 
 enum class CropRatio(val label: String, val w: Int, val h: Int) {
     Original("Original", 0, 0), Square("1:1", 1, 1), Landscape("4:3", 4, 3),
-    Portrait("3:4", 3, 4), Wide("16:9", 16, 9)
+    Portrait("3:4", 3, 4), Wide("16:9", 16, 9), Freeform("Freeform", 0, 0)
 }
 data class EditSpec(val quarterTurns: Int = 0, val mirror: Boolean = false, val square: Boolean = false,
-    val ratio: CropRatio = CropRatio.Original, val brightness: Int = 0, val contrast: Int = 0, val saturation: Int = 0) {
+    val ratio: CropRatio = CropRatio.Original, val brightness: Int = 0, val contrast: Int = 0, val saturation: Int = 0, val freeform: FreeformCrop = FreeformCrop()) {
     init { require(brightness in -100..100 && contrast in -100..100 && saturation in -100..100) }
     val cropRatio get() = if (square) CropRatio.Square else ratio
     val adjusted get() = brightness != 0 || contrast != 0 || saturation != 0
-    fun rotate() = copy(quarterTurns = (quarterTurns + 1) % 4)
-    fun flip() = copy(mirror = !mirror)
+    fun rotate() = copy(quarterTurns = (quarterTurns + 1) % 4, freeform = FreeformCrop())
+    fun flip() = copy(mirror = !mirror, freeform = FreeformCrop())
     fun crop() = copy(square = !square, ratio = CropRatio.Original)
 }
 data class CropBounds(val x: Int, val y: Int, val width: Int, val height: Int)
@@ -54,7 +54,7 @@ fun centeredCrop(width: Int, height: Int, square: Boolean): CropBounds {
 }
 fun aspectCrop(width: Int, height: Int, ratio: CropRatio): CropBounds {
     require(width > 0 && height > 0)
-    if (ratio == CropRatio.Original) return CropBounds(0,0,width,height)
+    if (ratio == CropRatio.Original || ratio == CropRatio.Freeform) return CropBounds(0,0,width,height)
     val w: Int
     val h: Int
     if (width.toLong() * ratio.h > height.toLong() * ratio.w) {
@@ -96,7 +96,8 @@ private fun transformPhoto(source: Bitmap, spec: EditSpec): Bitmap {
     }
     val oriented = if (spec.quarterTurns == 0 && !spec.mirror) source else
         Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
-    val crop = aspectCrop(oriented.width, oriented.height, spec.cropRatio)
+    val crop = if (spec.cropRatio == CropRatio.Freeform) freeformBounds(oriented.width, oriented.height, spec.freeform)
+        else aspectCrop(oriented.width, oriented.height, spec.cropRatio)
     val cropped = Bitmap.createBitmap(oriented, crop.x, crop.y, crop.width, crop.height)
     if (oriented !== source && oriented !== cropped) oriented.recycle()
     if (!spec.adjusted) return cropped
@@ -182,10 +183,25 @@ fun PhotoEditor(entry: MediaEntry, onClose: () -> Unit, onSaved: () -> Unit) {
                     FilterChip(selected = spec.mirror, enabled = !saving, onClick = { spec = spec.flip() }, label = { Text("Flip") })
                     TextButton(enabled = !saving, onClick = {
                         val next = CropRatio.entries[(spec.cropRatio.ordinal + 1) % CropRatio.entries.size]
-                        spec = spec.copy(square = false, ratio = next)
+                        spec = spec.copy(square = false, ratio = next, freeform = FreeformCrop())
                     }) { Text(spec.cropRatio.label) }
                 }
                 Text("Crop ratio: " + spec.cropRatio.label + " (tap ratio to change)")
+                if (spec.cropRatio == CropRatio.Freeform) {
+                    Text("Adjust each edge; rotate or flip resets the crop.")
+                    CropEdgeSlider("Left", spec.freeform.left, 100 - spec.freeform.right - 10, !saving) {
+                        spec = spec.copy(freeform = spec.freeform.copy(left = it))
+                    }
+                    CropEdgeSlider("Right", spec.freeform.right, 100 - spec.freeform.left - 10, !saving) {
+                        spec = spec.copy(freeform = spec.freeform.copy(right = it))
+                    }
+                    CropEdgeSlider("Top", spec.freeform.top, 100 - spec.freeform.bottom - 10, !saving) {
+                        spec = spec.copy(freeform = spec.freeform.copy(top = it))
+                    }
+                    CropEdgeSlider("Bottom", spec.freeform.bottom, 100 - spec.freeform.top - 10, !saving) {
+                        spec = spec.copy(freeform = spec.freeform.copy(bottom = it))
+                    }
+                }
                 AdjustmentSlider("Brightness", spec.brightness, !saving) { spec = spec.copy(brightness = it) }
                 AdjustmentSlider("Contrast", spec.contrast, !saving) { spec = spec.copy(contrast = it) }
                 AdjustmentSlider("Saturation", spec.saturation, !saving) { spec = spec.copy(saturation = it) }
@@ -221,4 +237,12 @@ private fun AdjustmentSlider(label: String, value: Int, enabled: Boolean, onChan
     Slider(value = value.toFloat(), onValueChange = { onChange(it.roundToInt()) },
         valueRange = -100f..100f, steps = 19, enabled = enabled,
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = label })
+}
+
+@Composable
+private fun CropEdgeSlider(label: String, value: Int, maximum: Int, enabled: Boolean, onChange: (Int) -> Unit) {
+    Text("$label trim: $value%")
+    Slider(value = value.toFloat(), onValueChange = { onChange(it.roundToInt().coerceIn(0, maximum)) },
+        valueRange = 0f..maximum.coerceAtLeast(1).toFloat(), enabled = enabled && maximum > 0,
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "$label crop edge" })
 }
