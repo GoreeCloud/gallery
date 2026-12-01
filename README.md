@@ -25,3 +25,6 @@ Select up to 20 supported photos/videos, then choose Actions → Copy to album (
 
 ### Local playback and slideshow
 The video viewer has explicit play/pause, ten-second seek controls, elapsed/duration labels, preparation and retry states. Leaving the foreground disposes the player; playback must be started again. Photo-only slideshows advance within the current filtered gallery, skip videos, offer 3/5/10-second intervals and stop at the last photo or when backgrounded, permissions are revalidated, or a media action opens. No network permission, autoplay or media writes. Runtime playback and slideshow acceptance remains pending.
+
+### Advanced photo edits and duplicate review
+Photo editor adds bounded brightness, contrast, saturation and centered Original/1:1/4:3/3:4/16:9 crop presets. Same explicit save-copy path; no source overwrite. Privacy → Check exact duplicates compares accessible streams for same-size candidates, checks up to 500 candidates and 1 GiB of declared media size, and keeps results only in memory. A SHA-256 and length match identifies accessible-byte matches, not necessarily unredacted originals. Unknown sizes, distinct-size media, unreadable files and scans beyond limits are excluded. No automatic cleanup, trash or deletion. Scan is canceled on dismissal/background/permission refresh. Actual device behavior is pending qualification.

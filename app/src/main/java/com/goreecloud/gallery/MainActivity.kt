@@ -25,6 +25,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -88,6 +90,10 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     var album by remember { mutableStateOf<String?>(null) }
     var opened by remember { mutableStateOf<String?>(null) }
     var slideshow by remember { mutableStateOf(false) }
+    var duplicatesOpen by remember { mutableStateOf(false) }
+    var duplicateResult by remember { mutableStateOf<DuplicateResult?>(null) }
+    var duplicateScanning by remember { mutableStateOf(false) }
+    var duplicateError by remember { mutableStateOf(false) }
     var slideSeconds by remember { mutableIntStateOf(5) }
     var selection by remember { mutableStateOf(emptySet<String>()) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -186,6 +192,57 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             val pending = MediaStore.createTrashRequest(activity.contentResolver, values, true)
             trash.launch(IntentSenderRequest.Builder(pending.intentSender).build())
         } catch (_: Exception) { error = "Could not request trash. No deletion was attempted." }
+    }
+    LaunchedEffect(duplicatesOpen, ready, foreground, revision) {
+        duplicateResult = null
+        duplicateError = false
+        duplicateScanning = false
+        if (!duplicatesOpen) return@LaunchedEffect
+        if (!ready || !foreground) {
+            duplicatesOpen = false
+            return@LaunchedEffect
+        }
+        duplicateScanning = true
+        try {
+            duplicateResult = withContext(Dispatchers.IO) { scanDuplicates(activity.contentResolver, items) }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { duplicateError = true }
+        finally { duplicateScanning = false }
+    }
+    if (duplicatesOpen && ready && foreground) {
+        AlertDialog(
+            onDismissRequest = { duplicatesOpen = false },
+            title = { Text("Exact duplicate review") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Read-only comparison of accessible file bytes. No deletion, upload or saved fingerprints. Same-size candidates only; scans up to 500 candidates and 1 GB.")
+                    if (duplicateScanning) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text("Checking files locally…")
+                    }
+                    if (duplicateError) Text("Scan could not finish. Try again.", color = MaterialTheme.colorScheme.error)
+                    duplicateResult?.let { result ->
+                        Text("${result.groups.size} matching groups • ${result.checked} checked")
+                        Text("${result.unreadable} unreadable or size changed • ${result.omitted} skipped by limits",
+                            style = MaterialTheme.typography.bodySmall)
+                        Text("Matches concern Android-accessible bytes, not necessarily unredacted originals. No-match results do not prove the entire library is duplicate-free.",
+                            style = MaterialTheme.typography.bodySmall)
+                        LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                            items(result.groups) { group ->
+                                Text("${group.size} matching items", style = MaterialTheme.typography.titleSmall)
+                                group.forEach { entry ->
+                                    Text(entry.name + " • " + entry.album,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(vertical = 3.dp))
+                                }
+                                HorizontalDivider()
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { duplicatesOpen = false }) { Text(if (duplicateScanning) "Cancel scan" else "Close") } }
+        )
     }
     val activeFilter = if (tab == "Favorites") MediaFilter.Favorites else filter
     val visible = remember(items, query, activeFilter, favorites, album) { filterMedia(items, query, activeFilter, favorites, album) }
@@ -359,6 +416,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                 }
             } else if (tab == "Privacy") {
                 Text("Your media stays on this device", style = MaterialTheme.typography.headlineSmall)
+                OutlinedButton(enabled = ready && foreground && !copyBusy && items.isNotEmpty(),
+                    onClick = { duplicatesOpen = true }) { Text("Check exact duplicates") }
                 Text("No account, internet permission, analytics, automatic upload or cloud processing. Favorites store local content references only. Sharing sends original files and may include location metadata.")
                 TextButton(onClick = {
                     favorites = emptySet()
