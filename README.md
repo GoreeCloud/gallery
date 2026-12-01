@@ -28,3 +28,6 @@ The video viewer has explicit play/pause, ten-second seek controls, elapsed/dura
 
 ### Advanced photo edits and duplicate review
 Photo editor adds bounded brightness, contrast, saturation and centered Original/1:1/4:3/3:4/16:9 crop presets. Same explicit save-copy path; no source overwrite. Privacy → Check exact duplicates compares accessible streams for same-size candidates, checks up to 500 candidates and 1 GiB of declared media size, and keeps results only in memory. A SHA-256 and length match identifies accessible-byte matches, not necessarily unredacted originals. Unknown sizes, distinct-size media, unreadable files and scans beyond limits are excluded. No automatic cleanup, trash or deletion. Scan is canceled on dismissal/background/permission refresh. Actual device behavior is pending qualification.
+
+### Freeform crop and duplicate comparison
+Freeform crop provides independently adjustable percentage trims on all four edges with bounded nonempty output and a live save-copy preview. Rotation/flip resets the trims. Duplicate review provides two local thumbnails, names, albums, byte sizes, favorite markers and paged match/group navigation; no recommendations to delete and no file writes. Device acceptance remains pending.
