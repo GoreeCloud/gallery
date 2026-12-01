@@ -47,7 +47,7 @@ fun boundedDimensions(width: Int, height: Int, maxEdge: Int = 2048): Pair<Int, I
 fun outputName(id: UUID): String = "Gallery-edited-" + id.toString() + ".jpg"
 
 private fun decodePhoto(resolver: ContentResolver, uri: Uri): Bitmap {
-    require(Build.VERSION.SDK_INT >= 29)
+    if (Build.VERSION.SDK_INT < 29) error("Photo editing requires Android 10 or later")
     return ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         val (width, height) = boundedDimensions(info.size.width, info.size.height)
@@ -71,7 +71,7 @@ private fun transformPhoto(source: Bitmap, spec: EditSpec): Bitmap {
 
 // Publish only a newly created row. The source URI is never opened for writing.
 private fun saveNewCopy(resolver: ContentResolver, original: Uri, spec: EditSpec): Uri {
-    require(Build.VERSION.SDK_INT >= 29)
+    if (Build.VERSION.SDK_INT < 29) error("Photo editing requires Android 10 or later")
     val source = decodePhoto(resolver, original)
     var transformed: Bitmap? = null
     try {
