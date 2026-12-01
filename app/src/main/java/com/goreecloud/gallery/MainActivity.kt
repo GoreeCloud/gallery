@@ -93,6 +93,11 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
     var loadedRevision by remember { mutableIntStateOf(-1) }
     var loadedAccess by remember { mutableStateOf(false to false) }
     var pendingShare by remember { mutableStateOf<Set<String>?>(null) }
+    var editorUri by remember { mutableStateOf<String?>(null) }
+    var trashEntries by remember { mutableStateOf(emptyList<MediaEntry>()) }
+    var trashRevision by remember { mutableIntStateOf(-1) }
+    var trashAccess by remember { mutableStateOf(false to false) }
+    var trashError by remember { mutableStateOf(false) }
     var density by remember { mutableStateOf(GridDensity.entries.firstOrNull { it.name == prefs.getString("density", "") } ?: GridDensity.Standard) }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
     val trash = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
@@ -117,9 +122,29 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
             pendingShare = pendingShare?.intersect(allowedUris)?.takeIf { it.isNotEmpty() }
             selection = selection.intersect(allowedUris)
             if (opened !in allowedUris) opened = null
+            if (editorUri !in allowedUris) editorUri = null
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { loadedItems = emptyList(); loadedAccess = photos to videos; loadedRevision = revision; opened = null; selection = emptySet(); pendingShare = null; error = "Unable to read media. Review access and try again." }
         finally { loading = false }
+    }
+    val trashReady = trashRevision == revision && trashAccess == (photos to videos)
+    LaunchedEffect(tab, revision, photos, videos) {
+        if (tab != "Trash") return@LaunchedEffect
+        trashRevision = -1
+        trashError = false
+        try {
+            trashEntries = withContext(Dispatchers.IO) { readMedia(activity.contentResolver, photos, videos, trashed = true) }
+            trashAccess = photos to videos
+            trashRevision = revision
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { trashEntries = emptyList(); trashError = true }
+    }
+    fun restore(entry: MediaEntry) {
+        if (Build.VERSION.SDK_INT < 30 || !trashReady || trashEntries.none { it.uri == entry.uri }) return
+        try {
+            val pending = MediaStore.createTrashRequest(activity.contentResolver, listOf(Uri.parse(entry.uri)), false)
+            trash.launch(IntentSenderRequest.Builder(pending.intentSender).build())
+        } catch (_: Exception) { error = "Could not request restoration. No permanent deletion was attempted." }
     }
     fun favorite(uri: String) {
         favorites = if (uri in favorites) favorites - uri else favorites + uri
@@ -156,6 +181,11 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
     val visible = remember(items, query, activeFilter, favorites, album) { filterMedia(items, query, activeFilter, favorites, album) }
     val current = items.firstOrNull { it.uri == opened }
     val albumTitle = items.firstOrNull { it.albumKey == album }?.album
+    if (ready && Build.VERSION.SDK_INT >= 29) items.firstOrNull { it.uri == editorUri && !it.video }?.let { entry ->
+        PhotoEditor(entry, onClose = { editorUri = null }, onSaved = {
+            editorUri = null; error = null; refresh()
+        })
+    }
     if (ready) pendingShare?.let { targets ->
         AlertDialog(onDismissRequest = { pendingShare = null },
             title = { Text("Share original media?") },
@@ -181,12 +211,12 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
         },
         bottomBar = {
             if (current == null) GoreeFloatingNavigationBar(
-                destinations = listOf("Photos", "Albums", "Favorites", "Privacy").map { name ->
+                destinations = (listOf("Photos", "Albums", "Favorites") + (if (Build.VERSION.SDK_INT >= 30) listOf("Trash") else emptyList()) + "Privacy").map { name ->
                     GoreeDestination(name, name) {
-                        Text(when (name) { "Photos" -> "▧"; "Albums" -> "▤"; "Favorites" -> "♡"; else -> "◈" }, style = MaterialTheme.typography.titleLarge)
+                        Text(when (name) { "Photos" -> "▧"; "Albums" -> "▤"; "Favorites" -> "♡"; "Trash" -> "▱"; else -> "◈" }, style = MaterialTheme.typography.titleLarge)
                     }
                 }, selectedId = tab,
-                onDestinationSelected = { name -> tab = name; album = null; filter = MediaFilter.All; query = ""; selection = emptySet() })
+                onDestinationSelected = { name -> trashRevision = -1; tab = name; album = null; filter = MediaFilter.All; query = ""; selection = emptySet() })
 
         }
     ) { padding ->
@@ -203,7 +233,23 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
                 Text("${current.album} • ${current.width} × ${current.height} • ${current.bytes / 1024} KB")
                 Text(DateFormat.getDateTimeInstance().format(Date(current.taken)), style = MaterialTheme.typography.bodySmall)
                 Row { TextButton(onClick = { pendingShare = setOf(current.uri) }) { Text("Share original") }
+                    if (!current.video && Build.VERSION.SDK_INT >= 29) TextButton(onClick = { editorUri = current.uri }) { Text("Edit") }
                     if (Build.VERSION.SDK_INT >= 30) TextButton(onClick = { moveToTrash(setOf(current.uri)) }) { Text("Move to trash") } }
+            } else if (tab == "Trash") {
+                Text("Recently deleted", style = MaterialTheme.typography.headlineSmall)
+                Text("Restore items Android makes visible to Gallery. Android controls retention and may remove expired items. No permanent-delete action is available.", style = MaterialTheme.typography.bodyMedium)
+                if (trashError) Text("Trash is unavailable with the current permissions or media provider.")
+                else if (!trashReady) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else if (trashEntries.isEmpty()) Text("No accessible trashed media.")
+                else LazyVerticalGrid(GridCells.Adaptive(148.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(trashEntries, key = { it.uri }) { entry ->
+                        Card {
+                            Thumbnail(entry, Modifier.fillMaxWidth().aspectRatio(1.3f))
+                            Text(entry.name, Modifier.padding(horizontal = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            TextButton(onClick = { restore(entry) }) { Text("Restore") }
+                        }
+                    }
+                }
             } else if (tab == "Privacy") {
                 Text("Your media stays on this device", style = MaterialTheme.typography.headlineSmall)
                 Text("No account, internet permission, analytics, automatic upload or cloud processing. Favorites store local content references only. Sharing sends original files and may include location metadata.")
