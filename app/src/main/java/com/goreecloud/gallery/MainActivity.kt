@@ -40,6 +40,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
+import com.goreecloud.ui.material3.GoreeDestination
+import com.goreecloud.ui.material3.GoreeFloatingNavigationBar
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
@@ -77,7 +89,11 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
     var selection by remember { mutableStateOf(emptySet<String>()) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
-    var items by remember { mutableStateOf(emptyList<MediaEntry>()) }
+    var loadedItems by remember { mutableStateOf(emptyList<MediaEntry>()) }
+    var loadedRevision by remember { mutableIntStateOf(-1) }
+    var loadedAccess by remember { mutableStateOf(false to false) }
+    var pendingShare by remember { mutableStateOf<Set<String>?>(null) }
+    var density by remember { mutableStateOf(GridDensity.entries.firstOrNull { it.name == prefs.getString("density", "") } ?: GridDensity.Standard) }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
     val trash = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
         if (it.resultCode == Activity.RESULT_OK) { opened = null; selection = emptySet(); refresh() }
@@ -86,23 +102,31 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
     val partial = Build.VERSION.SDK_INT >= 34 && activity.allowed(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
     val photos = old || activity.allowed(Manifest.permission.READ_MEDIA_IMAGES) || partial
     val videos = old || activity.allowed(Manifest.permission.READ_MEDIA_VIDEO) || partial
+    // Never render or share the previous permission snapshot while a resume/reselection is revalidated.
+    val ready = loadedRevision == revision && loadedAccess == (photos to videos)
+    val items = if (ready) loadedItems else emptyList()
     LaunchedEffect(revision, photos, videos) {
         loading = true
         error = null
         try {
-            items = withContext(Dispatchers.IO) { readMedia(activity.contentResolver, photos, videos) }
-            val allowedUris = items.map { it.uri }.toSet()
+            val fresh = withContext(Dispatchers.IO) { readMedia(activity.contentResolver, photos, videos) }
+            loadedItems = fresh
+            loadedAccess = photos to videos
+            loadedRevision = revision
+            val allowedUris = fresh.map { it.uri }.toSet()
+            pendingShare = pendingShare?.intersect(allowedUris)?.takeIf { it.isNotEmpty() }
             selection = selection.intersect(allowedUris)
             if (opened !in allowedUris) opened = null
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (_: Exception) { items = emptyList(); opened = null; selection = emptySet(); error = "Unable to read media. Review access and try again." }
+        catch (_: Exception) { loadedItems = emptyList(); loadedAccess = photos to videos; loadedRevision = revision; opened = null; selection = emptySet(); pendingShare = null; error = "Unable to read media. Review access and try again." }
         finally { loading = false }
     }
     fun favorite(uri: String) {
         favorites = if (uri in favorites) favorites - uri else favorites + uri
         prefs.edit().putStringSet("favorites", favorites).apply()
     }
-    fun share(uris: Set<String>) {
+    fun shareConfirmed(uris: Set<String>) {
+        if (!ready) return
         val values = items.filter { it.uri in uris }.map { Uri.parse(it.uri) }
         if (values.isEmpty()) return
         try {
@@ -120,7 +144,7 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
         } catch (_: Exception) { error = "Sharing is unavailable." }
     }
     fun moveToTrash(uris: Set<String>) {
-        if (Build.VERSION.SDK_INT < 30) return
+        if (Build.VERSION.SDK_INT < 30 || !ready) return
         val values = items.filter { it.uri in uris }.map { Uri.parse(it.uri) }
         if (values.isEmpty()) return
         try {
@@ -131,30 +155,39 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
     val activeFilter = if (tab == "Favorites") MediaFilter.Favorites else filter
     val visible = remember(items, query, activeFilter, favorites, album) { filterMedia(items, query, activeFilter, favorites, album) }
     val current = items.firstOrNull { it.uri == opened }
+    val albumTitle = items.firstOrNull { it.albumKey == album }?.album
+    if (ready) pendingShare?.let { targets ->
+        AlertDialog(onDismissRequest = { pendingShare = null },
+            title = { Text("Share original media?") },
+            text = { Text("The receiving app will receive the original files, which may contain location or other embedded metadata. Nothing is sent unless you choose a recipient.") },
+            confirmButton = { TextButton(onClick = { pendingShare = null; shareConfirmed(targets) }) { Text("Choose recipient") } },
+            dismissButton = { TextButton(onClick = { pendingShare = null }) { Text("Cancel") } })
+    }
     BackHandler(current != null || selection.isNotEmpty() || album != null) {
         when { current != null -> opened = null; selection.isNotEmpty() -> selection = emptySet(); else -> album = null }
     }
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text(if (selection.isNotEmpty()) "${selection.size} selected" else current?.name ?: album ?: "Gallery", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            TopAppBar(title = { Text(if (selection.isNotEmpty()) "${selection.size} selected" else current?.name ?: albumTitle ?: "Gallery", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     if (current != null || selection.isNotEmpty() || album != null)
                         TextButton(onClick = { opened = null; selection = emptySet(); album = null }) { Text("Back") }
                 }, actions = {
                     if (selection.isNotEmpty()) {
-                        TextButton(onClick = { share(selection) }) { Text("Share") }
+                        TextButton(onClick = { pendingShare = selection }) { Text("Share") }
                         if (Build.VERSION.SDK_INT >= 30) TextButton(onClick = { moveToTrash(selection) }) { Text("Trash") }
                     } else if (current == null) TextButton(onClick = refresh) { Text("Refresh") }
                 })
         },
         bottomBar = {
-            if (current == null) NavigationBar {
-                listOf("Photos", "Albums", "Favorites", "Privacy").forEach { name ->
-                    NavigationBarItem(selected = tab == name, onClick = { tab = name; album = null; filter = MediaFilter.All; query = ""; selection = emptySet() },
-                        icon = { Text(when(name) { "Photos" -> "▧"; "Albums" -> "▤"; "Favorites" -> "♡"; else -> "◈" }, style = MaterialTheme.typography.titleLarge) },
-                        label = { Text(name) })
-                }
-            }
+            if (current == null) GoreeFloatingNavigationBar(
+                destinations = listOf("Photos", "Albums", "Favorites", "Privacy").map { name ->
+                    GoreeDestination(name, name) {
+                        Text(when (name) { "Photos" -> "▧"; "Albums" -> "▤"; "Favorites" -> "♡"; else -> "◈" }, style = MaterialTheme.typography.titleLarge)
+                    }
+                }, selectedId = tab,
+                onDestinationSelected = { name -> tab = name; album = null; filter = MediaFilter.All; query = ""; selection = emptySet() })
+
         }
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().padding(horizontal = 12.dp)) {
@@ -169,11 +202,15 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
                 }
                 Text("${current.album} • ${current.width} × ${current.height} • ${current.bytes / 1024} KB")
                 Text(DateFormat.getDateTimeInstance().format(Date(current.taken)), style = MaterialTheme.typography.bodySmall)
-                Row { TextButton(onClick = { share(setOf(current.uri)) }) { Text("Share original") }
+                Row { TextButton(onClick = { pendingShare = setOf(current.uri) }) { Text("Share original") }
                     if (Build.VERSION.SDK_INT >= 30) TextButton(onClick = { moveToTrash(setOf(current.uri)) }) { Text("Move to trash") } }
             } else if (tab == "Privacy") {
                 Text("Your media stays on this device", style = MaterialTheme.typography.headlineSmall)
                 Text("No account, internet permission, analytics, automatic upload or cloud processing. Favorites store local content references only. Sharing sends original files and may include location metadata.")
+                TextButton(onClick = {
+                    favorites = emptySet()
+                    prefs.edit().remove("favorites").apply()
+                }) { Text("Clear local favorites") }
                 Text("Media access: " + when { partial -> "Selected or mixed access"; photos || videos -> "Granted"; else -> "Not granted" }, modifier = Modifier.padding(top = 16.dp))
                 Button(onClick = { request.launch(activity.permissions()) }) { Text("Manage media access") }
                 OutlinedButton(onClick = { activity.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + activity.packageName))) }) { Text("Android app settings") }
@@ -192,12 +229,14 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
                     }
                 }
                 if (partial) TextButton(onClick = { request.launch(activity.permissions()) }) { Text("Change selected media") }
-                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (loading || !ready) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (tab == "Albums" && album == null) {
-                    val groups = visible.groupBy { it.album }.toList().sortedBy { it.first.lowercase() }
+                    val groups = remember(visible) { groupAlbums(visible) }
                     LazyVerticalGrid(GridCells.Adaptive(150.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(groups, key = { it.first }) { (name, entries) ->
-                            Card(onClick = { album = name; query = "" }) {
+                        items(groups, key = { it.key }) { group ->
+                            val name = group.title
+                            val entries = group.entries
+                            Card(onClick = { album = group.key; query = "" }) {
                                 Thumbnail(entries.first(), Modifier.fillMaxWidth().aspectRatio(1.3f))
                                 Text(name, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text("${entries.size} items", modifier = Modifier.padding(start = 10.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall)
@@ -205,17 +244,34 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
                         }
                     }
                 } else {
-                    Text("${visible.size} items", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(vertical = 8.dp))
-                    if (visible.isEmpty() && !loading) Text("No matching media.")
-                    LazyVerticalGrid(GridCells.Adaptive(104.dp), verticalArrangement = Arrangement.spacedBy(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        items(visible, key = { it.uri }) { entry ->
+                    Text("${visible.size} items", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GridDensity.entries.forEach { option ->
+                            FilterChip(selected = density == option, onClick = {
+                                density = option
+                                prefs.edit().putString("density", option.name).apply()
+                            }, label = { Text(option.name) })
+                        }
+                    }
+                    if (visible.isEmpty() && !loading && ready) Text("No matching media.")
+                    val days = remember(visible) { groupByDay(visible, ZoneId.systemDefault()) }
+                    LazyVerticalGrid(GridCells.Adaptive(density.cellDp.dp), verticalArrangement = Arrangement.spacedBy(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        days.forEach { day ->
+                            item(key = "day:" + day.day, span = { GridItemSpan(maxLineSpan) }) {
+                                Text(day.day?.format(DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.LONG)) ?: "Unknown date",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
+                            }
+                        items(day.entries, key = { it.uri }) { entry ->
                             Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(8.dp))
+                                .semantics { selected = entry.uri in selection }
                                 .combinedClickable(onClick = { if (selection.isEmpty()) opened = entry.uri else selection = if (entry.uri in selection) selection - entry.uri else selection + entry.uri },
                                     onLongClick = { selection = selection + entry.uri })) {
                                 Thumbnail(entry, Modifier.fillMaxSize())
                                 if (entry.video) Surface(Modifier.align(Alignment.BottomEnd).padding(4.dp), shape = RoundedCornerShape(6.dp)) { Text("Video", Modifier.padding(4.dp), style = MaterialTheme.typography.labelSmall) }
                                 if (entry.uri in favorites || entry.uri in selection) Surface(Modifier.align(Alignment.TopEnd).padding(4.dp), shape = RoundedCornerShape(8.dp)) { Text(if (entry.uri in selection) "✓" else "♥", Modifier.padding(5.dp)) }
                             }
+                        }
                         }
                     }
                 }
@@ -233,7 +289,7 @@ private fun Thumbnail(entry: MediaEntry, modifier: Modifier) {
             try {
                 val uri = Uri.parse(entry.uri)
                 if (Build.VERSION.SDK_INT >= 29) resolver.loadThumbnail(uri, Size(320, 320), null)
-                else if (!entry.video) resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 8 }) }
+                else if (!entry.video) decodeLegacy(resolver, uri, 320)
                 else null
             } catch (_: Exception) { null }
         }
@@ -268,13 +324,42 @@ private fun Viewer(entry: MediaEntry, modifier: Modifier) {
                     if (Build.VERSION.SDK_INT >= 28) ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
                         val max = maxOf(info.size.width, info.size.height)
                         if (max > 2048) decoder.setTargetSampleSize((max + 2047) / 2048)
-                    } else context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 4 }) }
+                    } else decodeLegacy(context.contentResolver, uri, 2048)
                 } catch (_: Exception) { null }
             }
         }
-        Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            bitmap?.let { Image(it.asImageBitmap(), entry.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-                ?: Text("Preview unavailable or loading")
+        var scale by remember(entry.uri) { mutableFloatStateOf(1f) }
+        var offset by remember(entry.uri) { mutableStateOf(Offset.Zero) }
+        var viewport by remember { mutableStateOf(IntSize.Zero) }
+        val transforms = rememberTransformableState { zoom, pan, _ ->
+            scale = (scale * zoom).coerceIn(1f, 4f)
+            val maxX = viewport.width * (scale - 1) / 2f
+            val maxY = viewport.height * (scale - 1) / 2f
+            offset = Offset((offset.x + pan.x).coerceIn(-maxX, maxX), (offset.y + pan.y).coerceIn(-maxY, maxY))
         }
+        Column(modifier.fillMaxWidth()) {
+            Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .onSizeChanged { viewport = it }.transformable(transforms), contentAlignment = Alignment.Center) {
+                bitmap?.let { Image(it.asImageBitmap(), entry.name,
+                    Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
+                    contentScale = ContentScale.Fit) } ?: Text("Preview unavailable or loading")
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                TextButton(onClick = { scale = (scale * 1.5f).coerceAtMost(4f); offset = Offset.Zero }, enabled = scale < 4f) { Text("Zoom in") }
+                TextButton(onClick = { scale = 1f; offset = Offset.Zero }, enabled = scale > 1f) { Text("Reset zoom") }
+            }
+        }
+    }
+}
+
+private fun decodeLegacy(resolver: android.content.ContentResolver, uri: Uri, maxEdge: Int): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    val stream = resolver.openInputStream(uri) ?: return null
+    stream.use { BitmapFactory.decodeStream(it, null, bounds) }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    return resolver.openInputStream(uri)?.use {
+        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply {
+            inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, maxEdge)
+        })
     }
 }
