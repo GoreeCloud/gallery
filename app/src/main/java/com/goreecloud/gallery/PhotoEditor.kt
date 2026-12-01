@@ -3,6 +3,10 @@ package com.goreecloud.gallery
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.net.Uri
@@ -20,15 +24,26 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import kotlin.math.roundToInt
 
-data class EditSpec(val quarterTurns: Int = 0, val mirror: Boolean = false, val square: Boolean = false) {
+enum class CropRatio(val label: String, val w: Int, val h: Int) {
+    Original("Original", 0, 0), Square("1:1", 1, 1), Landscape("4:3", 4, 3),
+    Portrait("3:4", 3, 4), Wide("16:9", 16, 9)
+}
+data class EditSpec(val quarterTurns: Int = 0, val mirror: Boolean = false, val square: Boolean = false,
+    val ratio: CropRatio = CropRatio.Original, val brightness: Int = 0, val contrast: Int = 0, val saturation: Int = 0) {
+    init { require(brightness in -100..100 && contrast in -100..100 && saturation in -100..100) }
+    val cropRatio get() = if (square) CropRatio.Square else ratio
+    val adjusted get() = brightness != 0 || contrast != 0 || saturation != 0
     fun rotate() = copy(quarterTurns = (quarterTurns + 1) % 4)
     fun flip() = copy(mirror = !mirror)
-    fun crop() = copy(square = !square)
+    fun crop() = copy(square = !square, ratio = CropRatio.Original)
 }
 data class CropBounds(val x: Int, val y: Int, val width: Int, val height: Int)
 fun centeredCrop(width: Int, height: Int, square: Boolean): CropBounds {
@@ -36,6 +51,25 @@ fun centeredCrop(width: Int, height: Int, square: Boolean): CropBounds {
     val edge = minOf(width, height)
     return if (square) CropBounds((width-edge)/2, (height-edge)/2, edge, edge)
     else CropBounds(0, 0, width, height)
+}
+fun aspectCrop(width: Int, height: Int, ratio: CropRatio): CropBounds {
+    require(width > 0 && height > 0)
+    if (ratio == CropRatio.Original) return CropBounds(0,0,width,height)
+    val w: Int
+    val h: Int
+    if (width.toLong() * ratio.h > height.toLong() * ratio.w) {
+        h = height
+        w = maxOf(1, (height.toLong() * ratio.w / ratio.h).toInt())
+    } else {
+        w = width
+        h = maxOf(1, (width.toLong() * ratio.h / ratio.w).toInt())
+    }
+    return CropBounds((width-w)/2,(height-h)/2,w,h)
+}
+// Contrast around mid-gray; brightness is an additive offset. Alpha is unchanged.
+fun toneParameters(spec: EditSpec): Pair<Float, Float> {
+    val gain = 1f + spec.contrast / 100f
+    return gain to (128f * (1f-gain) + 255f * spec.brightness / 100f)
 }
 fun boundedDimensions(width: Int, height: Int, maxEdge: Int = 2048): Pair<Int, Int> {
     require(width > 0 && height > 0 && maxEdge > 0)
@@ -62,11 +96,20 @@ private fun transformPhoto(source: Bitmap, spec: EditSpec): Bitmap {
     }
     val oriented = if (spec.quarterTurns == 0 && !spec.mirror) source else
         Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
-    val crop = centeredCrop(oriented.width, oriented.height, spec.square)
-    if (!spec.square) return oriented
-    val result = Bitmap.createBitmap(oriented, crop.x, crop.y, crop.width, crop.height)
-    if (oriented !== source && oriented !== result) oriented.recycle()
-    return result
+    val crop = aspectCrop(oriented.width, oriented.height, spec.cropRatio)
+    val cropped = Bitmap.createBitmap(oriented, crop.x, crop.y, crop.width, crop.height)
+    if (oriented !== source && oriented !== cropped) oriented.recycle()
+    if (!spec.adjusted) return cropped
+    val (gain, shift) = toneParameters(spec)
+    val color = ColorMatrix().apply {
+        setSaturation(1f + spec.saturation / 100f)
+        postConcat(ColorMatrix(floatArrayOf(
+            gain,0f,0f,0f,shift, 0f,gain,0f,0f,shift, 0f,0f,gain,0f,shift, 0f,0f,0f,1f,0f)))
+    }
+    val adjusted = Bitmap.createBitmap(cropped.width, cropped.height, Bitmap.Config.ARGB_8888)
+    Canvas(adjusted).drawBitmap(cropped, 0f, 0f, Paint().apply { colorFilter = ColorMatrixColorFilter(color) })
+    if (cropped !== source) cropped.recycle()
+    return adjusted
 }
 
 // Publish only a newly created row. The source URI is never opened for writing.
@@ -112,17 +155,21 @@ fun PhotoEditor(entry: MediaEntry, onClose: () -> Unit, onSaved: () -> Unit) {
     var spec by remember(entry.uri) { mutableStateOf(EditSpec()) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val preview by produceState<Bitmap?>(null, entry.uri, spec) {
+    val requestedPreview = spec
+    val rendered by produceState<Pair<EditSpec, Bitmap>?>(null, entry.uri, requestedPreview) {
         value = null
+        kotlinx.coroutines.delay(120)
         value = withContext(Dispatchers.IO) {
             try {
                 val source = decodePhoto(resolver, Uri.parse(entry.uri))
-                val image = transformPhoto(source, spec)
+                val image = transformPhoto(source, requestedPreview)
                 if (image !== source) source.recycle()
-                image
-            } catch (_: Exception) { null }
+                requestedPreview to image
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { null }
         }
     }
+    val preview = rendered?.takeIf { it.first == spec }?.second
     AlertDialog(
         onDismissRequest = { if (!saving) onClose() },
         title = { Text("Edit photo") },
@@ -133,8 +180,15 @@ fun PhotoEditor(entry: MediaEntry, onClose: () -> Unit, onSaved: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(selected = spec.quarterTurns != 0, enabled = !saving, onClick = { spec = spec.rotate() }, label = { Text("Rotate") })
                     FilterChip(selected = spec.mirror, enabled = !saving, onClick = { spec = spec.flip() }, label = { Text("Flip") })
-                    FilterChip(selected = spec.square, enabled = !saving, onClick = { spec = spec.crop() }, label = { Text("Square") })
+                    TextButton(enabled = !saving, onClick = {
+                        val next = CropRatio.entries[(spec.cropRatio.ordinal + 1) % CropRatio.entries.size]
+                        spec = spec.copy(square = false, ratio = next)
+                    }) { Text(spec.cropRatio.label) }
                 }
+                Text("Crop ratio: " + spec.cropRatio.label + " (tap ratio to change)")
+                AdjustmentSlider("Brightness", spec.brightness, !saving) { spec = spec.copy(brightness = it) }
+                AdjustmentSlider("Contrast", spec.contrast, !saving) { spec = spec.copy(contrast = it) }
+                AdjustmentSlider("Saturation", spec.saturation, !saving) { spec = spec.copy(saturation = it) }
                 TextButton(enabled = !saving && spec != EditSpec(), onClick = { spec = EditSpec() }) { Text("Reset edits") }
                 Text("Saves a new JPEG (up to 2048 pixels on the longest edge) in Pictures/GoreeCloud Gallery. Original remains unchanged. Transparency, animation and original embedded metadata are not preserved.", style = MaterialTheme.typography.bodySmall)
                 if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -158,4 +212,13 @@ fun PhotoEditor(entry: MediaEntry, onClose: () -> Unit, onSaved: () -> Unit) {
         },
         dismissButton = { TextButton(enabled = !saving, onClick = onClose) { Text("Cancel") } }
     )
+}
+
+
+@Composable
+private fun AdjustmentSlider(label: String, value: Int, enabled: Boolean, onChange: (Int) -> Unit) {
+    Text("$label: $value")
+    Slider(value = value.toFloat(), onValueChange = { onChange(it.roundToInt()) },
+        valueRange = -100f..100f, steps = 19, enabled = enabled,
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = label })
 }
