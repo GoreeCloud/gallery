@@ -1,0 +1,279 @@
+package com.goreecloud.gallery
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.MediaStore
+import android.util.Size
+import android.widget.MediaController
+import android.widget.VideoView
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.text.DateFormat
+import java.util.Date
+
+class MainActivity : ComponentActivity() {
+    private var revision by mutableIntStateOf(0)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { GoreeCloudExpressiveTheme { Gallery(revision) { revision++ } } }
+    }
+    override fun onResume() { super.onResume(); revision++ }
+}
+
+private fun Activity.allowed(permission: String) =
+    checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+private fun Activity.permissions(): Array<String> = when {
+    Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES,
+        Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+    Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
+    else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Gallery(revision: Int, refresh: () -> Unit) {
+    val activity = LocalContext.current as Activity
+    val prefs = remember { activity.getSharedPreferences("gallery-local", 0) }
+    var favorites by remember { mutableStateOf(prefs.getStringSet("favorites", emptySet())!!.toSet()) }
+    var tab by remember { mutableStateOf("Photos") }
+    var filter by remember { mutableStateOf(MediaFilter.All) }
+    var query by remember { mutableStateOf("") }
+    var album by remember { mutableStateOf<String?>(null) }
+    var opened by remember { mutableStateOf<String?>(null) }
+    var selection by remember { mutableStateOf(emptySet<String>()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var items by remember { mutableStateOf(emptyList<MediaEntry>()) }
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
+    val trash = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        if (it.resultCode == Activity.RESULT_OK) { opened = null; selection = emptySet(); refresh() }
+    }
+    val old = Build.VERSION.SDK_INT < 33 && activity.allowed(Manifest.permission.READ_EXTERNAL_STORAGE)
+    val partial = Build.VERSION.SDK_INT >= 34 && activity.allowed(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+    val photos = old || activity.allowed(Manifest.permission.READ_MEDIA_IMAGES) || partial
+    val videos = old || activity.allowed(Manifest.permission.READ_MEDIA_VIDEO) || partial
+    LaunchedEffect(revision, photos, videos) {
+        loading = true
+        error = null
+        try {
+            items = withContext(Dispatchers.IO) { readMedia(activity.contentResolver, photos, videos) }
+            val allowedUris = items.map { it.uri }.toSet()
+            selection = selection.intersect(allowedUris)
+            if (opened !in allowedUris) opened = null
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { items = emptyList(); opened = null; selection = emptySet(); error = "Unable to read media. Review access and try again." }
+        finally { loading = false }
+    }
+    fun favorite(uri: String) {
+        favorites = if (uri in favorites) favorites - uri else favorites + uri
+        prefs.edit().putStringSet("favorites", favorites).apply()
+    }
+    fun share(uris: Set<String>) {
+        val values = items.filter { it.uri in uris }.map { Uri.parse(it.uri) }
+        if (values.isEmpty()) return
+        try {
+            val intent = if (values.size == 1) Intent(Intent.ACTION_SEND).apply {
+                putExtra(Intent.EXTRA_STREAM, values.first())
+                type = items.first { it.uri in uris }.mime
+            } else Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(values)); type = "*/*"
+            }
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val clips = android.content.ClipData.newUri(activity.contentResolver, "Media", values.first())
+            values.drop(1).forEach { clips.addItem(android.content.ClipData.Item(it)) }
+            intent.clipData = clips
+            activity.startActivity(Intent.createChooser(intent, "Share original media"))
+        } catch (_: Exception) { error = "Sharing is unavailable." }
+    }
+    fun moveToTrash(uris: Set<String>) {
+        if (Build.VERSION.SDK_INT < 30) return
+        val values = items.filter { it.uri in uris }.map { Uri.parse(it.uri) }
+        if (values.isEmpty()) return
+        try {
+            val pending = MediaStore.createTrashRequest(activity.contentResolver, values, true)
+            trash.launch(IntentSenderRequest.Builder(pending.intentSender).build())
+        } catch (_: Exception) { error = "Could not request trash. No deletion was attempted." }
+    }
+    val activeFilter = if (tab == "Favorites") MediaFilter.Favorites else filter
+    val visible = remember(items, query, activeFilter, favorites, album) { filterMedia(items, query, activeFilter, favorites, album) }
+    val current = items.firstOrNull { it.uri == opened }
+    BackHandler(current != null || selection.isNotEmpty() || album != null) {
+        when { current != null -> opened = null; selection.isNotEmpty() -> selection = emptySet(); else -> album = null }
+    }
+    Scaffold(
+        topBar = {
+            TopAppBar(title = { Text(if (selection.isNotEmpty()) "${selection.size} selected" else current?.name ?: album ?: "Gallery", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = {
+                    if (current != null || selection.isNotEmpty() || album != null)
+                        TextButton(onClick = { opened = null; selection = emptySet(); album = null }) { Text("Back") }
+                }, actions = {
+                    if (selection.isNotEmpty()) {
+                        TextButton(onClick = { share(selection) }) { Text("Share") }
+                        if (Build.VERSION.SDK_INT >= 30) TextButton(onClick = { moveToTrash(selection) }) { Text("Trash") }
+                    } else if (current == null) TextButton(onClick = refresh) { Text("Refresh") }
+                })
+        },
+        bottomBar = {
+            if (current == null) NavigationBar {
+                listOf("Photos", "Albums", "Favorites", "Privacy").forEach { name ->
+                    NavigationBarItem(selected = tab == name, onClick = { tab = name; album = null; filter = MediaFilter.All; query = ""; selection = emptySet() },
+                        icon = { Text(when(name) { "Photos" -> "▧"; "Albums" -> "▤"; "Favorites" -> "♡"; else -> "◈" }, style = MaterialTheme.typography.titleLarge) },
+                        label = { Text(name) })
+                }
+            }
+        }
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize().padding(horizontal = 12.dp)) {
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp)) }
+            if (current != null) {
+                Viewer(current, Modifier.weight(1f))
+                val index = visible.indexOfFirst { it.uri == current.uri }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    TextButton(enabled = index > 0, onClick = { opened = visible[index - 1].uri }) { Text("Previous") }
+                    TextButton(onClick = { favorite(current.uri) }) { Text(if (current.uri in favorites) "Unfavorite" else "Favorite") }
+                    TextButton(enabled = index >= 0 && index < visible.lastIndex, onClick = { opened = visible[index + 1].uri }) { Text("Next") }
+                }
+                Text("${current.album} • ${current.width} × ${current.height} • ${current.bytes / 1024} KB")
+                Text(DateFormat.getDateTimeInstance().format(Date(current.taken)), style = MaterialTheme.typography.bodySmall)
+                Row { TextButton(onClick = { share(setOf(current.uri)) }) { Text("Share original") }
+                    if (Build.VERSION.SDK_INT >= 30) TextButton(onClick = { moveToTrash(setOf(current.uri)) }) { Text("Move to trash") } }
+            } else if (tab == "Privacy") {
+                Text("Your media stays on this device", style = MaterialTheme.typography.headlineSmall)
+                Text("No account, internet permission, analytics, automatic upload or cloud processing. Favorites store local content references only. Sharing sends original files and may include location metadata.")
+                Text("Media access: " + when { partial -> "Selected or mixed access"; photos || videos -> "Granted"; else -> "Not granted" }, modifier = Modifier.padding(top = 16.dp))
+                Button(onClick = { request.launch(activity.permissions()) }) { Text("Manage media access") }
+                OutlinedButton(onClick = { activity.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + activity.packageName))) }) { Text("Android app settings") }
+            } else if (!photos && !videos) {
+                Spacer(Modifier.height(24.dp))
+                Text("Your memories, your device", style = MaterialTheme.typography.headlineMedium)
+                Text("Choose which photos and videos Gallery can access. You can change this later in Privacy.")
+                Button(onClick = { request.launch(activity.permissions()) }, modifier = Modifier.padding(top = 16.dp)) { Text("Choose media access") }
+            } else {
+                OutlinedTextField(query, { query = it }, label = { Text("Search names or albums") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                if (tab != "Favorites" && (tab != "Albums" || album != null)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(MediaFilter.All, MediaFilter.Photos, MediaFilter.Videos).forEach { f ->
+                            FilterChip(selected = filter == f, onClick = { filter = f }, label = { Text(f.name) })
+                        }
+                    }
+                }
+                if (partial) TextButton(onClick = { request.launch(activity.permissions()) }) { Text("Change selected media") }
+                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (tab == "Albums" && album == null) {
+                    val groups = visible.groupBy { it.album }.toList().sortedBy { it.first.lowercase() }
+                    LazyVerticalGrid(GridCells.Adaptive(150.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(groups, key = { it.first }) { (name, entries) ->
+                            Card(onClick = { album = name; query = "" }) {
+                                Thumbnail(entries.first(), Modifier.fillMaxWidth().aspectRatio(1.3f))
+                                Text(name, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${entries.size} items", modifier = Modifier.padding(start = 10.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                } else {
+                    Text("${visible.size} items", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(vertical = 8.dp))
+                    if (visible.isEmpty() && !loading) Text("No matching media.")
+                    LazyVerticalGrid(GridCells.Adaptive(104.dp), verticalArrangement = Arrangement.spacedBy(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        items(visible, key = { it.uri }) { entry ->
+                            Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(8.dp))
+                                .combinedClickable(onClick = { if (selection.isEmpty()) opened = entry.uri else selection = if (entry.uri in selection) selection - entry.uri else selection + entry.uri },
+                                    onLongClick = { selection = selection + entry.uri })) {
+                                Thumbnail(entry, Modifier.fillMaxSize())
+                                if (entry.video) Surface(Modifier.align(Alignment.BottomEnd).padding(4.dp), shape = RoundedCornerShape(6.dp)) { Text("Video", Modifier.padding(4.dp), style = MaterialTheme.typography.labelSmall) }
+                                if (entry.uri in favorites || entry.uri in selection) Surface(Modifier.align(Alignment.TopEnd).padding(4.dp), shape = RoundedCornerShape(8.dp)) { Text(if (entry.uri in selection) "✓" else "♥", Modifier.padding(5.dp)) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Thumbnail(entry: MediaEntry, modifier: Modifier) {
+    val resolver = LocalContext.current.contentResolver
+    val bitmap by produceState<Bitmap?>(null, entry.uri) {
+        value = null
+        value = withContext(Dispatchers.IO) {
+            try {
+                val uri = Uri.parse(entry.uri)
+                if (Build.VERSION.SDK_INT >= 29) resolver.loadThumbnail(uri, Size(320, 320), null)
+                else if (!entry.video) resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 8 }) }
+                else null
+            } catch (_: Exception) { null }
+        }
+    }
+    Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        bitmap?.let { Image(it.asImageBitmap(), entry.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            ?: Text(if (entry.video) "Video" else "Photo", style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+private fun Viewer(entry: MediaEntry, modifier: Modifier) {
+    val context = LocalContext.current
+    if (entry.video) {
+        key(entry.uri) {
+            AndroidView(modifier = modifier.fillMaxWidth(), factory = { ctx ->
+                VideoView(ctx).apply {
+                    val controls = MediaController(ctx)
+                    controls.setAnchorView(this)
+                    setMediaController(controls)
+                    setVideoURI(Uri.parse(entry.uri))
+                    setOnPreparedListener { controls.show() }
+                }
+            }, onRelease = { it.stopPlayback() })
+        }
+    } else {
+        val bitmap by produceState<Bitmap?>(null, entry.uri) {
+            value = null
+            value = withContext(Dispatchers.IO) {
+                try {
+                    val uri = Uri.parse(entry.uri)
+                    if (Build.VERSION.SDK_INT >= 28) ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+                        val max = maxOf(info.size.width, info.size.height)
+                        if (max > 2048) decoder.setTargetSampleSize((max + 2047) / 2048)
+                    } else context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 4 }) }
+                } catch (_: Exception) { null }
+            }
+        }
+        Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            bitmap?.let { Image(it.asImageBitmap(), entry.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                ?: Text("Preview unavailable or loading")
+        }
+    }
+}
