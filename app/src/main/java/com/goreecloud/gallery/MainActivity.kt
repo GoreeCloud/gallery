@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.selected
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
@@ -94,6 +95,12 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
     var loadedAccess by remember { mutableStateOf(false to false) }
     var pendingShare by remember { mutableStateOf<Set<String>?>(null) }
     var editorUri by remember { mutableStateOf<String?>(null) }
+    var copyTargets by remember { mutableStateOf<Set<String>?>(null) }
+    var copyAlbumName by remember { mutableStateOf("") }
+    var copyBusy by remember { mutableStateOf(false) }
+    var copyResult by remember { mutableStateOf<String?>(null) }
+    var selectionMenu by remember { mutableStateOf(false) }
+    val galleryScope = rememberCoroutineScope()
     var trashEntries by remember { mutableStateOf(emptyList<MediaEntry>()) }
     var trashRevision by remember { mutableIntStateOf(-1) }
     var trashAccess by remember { mutableStateOf(false to false) }
@@ -121,10 +128,11 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
             val allowedUris = fresh.map { it.uri }.toSet()
             pendingShare = pendingShare?.intersect(allowedUris)?.takeIf { it.isNotEmpty() }
             selection = selection.intersect(allowedUris)
+            if (copyTargets?.all { it in allowedUris } == false) copyTargets = null
             if (opened !in allowedUris) opened = null
             if (editorUri !in allowedUris) editorUri = null
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (_: Exception) { loadedItems = emptyList(); loadedAccess = photos to videos; loadedRevision = revision; opened = null; selection = emptySet(); pendingShare = null; error = "Unable to read media. Review access and try again." }
+        catch (_: Exception) { loadedItems = emptyList(); loadedAccess = photos to videos; loadedRevision = revision; opened = null; selection = emptySet(); pendingShare = null; copyTargets = null; error = "Unable to read media. Review access and try again." }
         finally { loading = false }
     }
     val trashReady = trashRevision == revision && trashAccess == (photos to videos)
@@ -169,7 +177,7 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
         } catch (_: Exception) { error = "Sharing is unavailable." }
     }
     fun moveToTrash(uris: Set<String>) {
-        if (Build.VERSION.SDK_INT < 30 || !ready) return
+        if (Build.VERSION.SDK_INT < 30 || !ready || copyBusy) return
         val values = items.filter { it.uri in uris }.map { Uri.parse(it.uri) }
         if (values.isEmpty()) return
         try {
@@ -185,6 +193,55 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
         PhotoEditor(entry, onClose = { editorUri = null }, onSaved = {
             editorUri = null; error = null; refresh()
         })
+    }
+    fun chooseAlbumCopy(uris: Set<String>) {
+        if (!ready || copyBusy || Build.VERSION.SDK_INT < 29) return
+        val chosen = items.filter { it.uri in uris }
+        if (chosen.isEmpty() || chosen.size != uris.size || chosen.size > ALBUM_COPY_LIMIT) {
+            copyResult = "Select 1 to " + ALBUM_COPY_LIMIT + " accessible items at a time."
+            return
+        }
+        if (chosen.any { copyExtension(it.mime) == null }) {
+            copyResult = "One or more selected media formats are not supported for copying."
+            return
+        }
+        copyAlbumName = ""
+        copyTargets = uris
+        copyResult = null
+    }
+    if (ready && !copyBusy) copyTargets?.let { targets ->
+        val chosen = items.filter { it.uri in targets }
+        AlertDialog(onDismissRequest = { copyTargets = null },
+            title = { Text("Copy to album") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter a new or existing Gallery album name. Copies will be created in DCIM/GoreeCloud Gallery. Original files stay in place. Copies may contain embedded metadata; Android may redact some location data.")
+                    OutlinedTextField(copyAlbumName, { copyAlbumName = it }, label = { Text("Album name") },
+                        singleLine = true, isError = copyAlbumName.isNotEmpty() && !validAlbumName(copyAlbumName))
+                    Text("Use 1–64 letters, numbers, spaces, underscores or hyphens. An album appears after its first successful copy.", style = MaterialTheme.typography.bodySmall)
+                    Text("${chosen.size} selected", style = MaterialTheme.typography.labelLarge)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = validAlbumName(copyAlbumName) && chosen.size == targets.size && chosen.isNotEmpty(), onClick = {
+                    val name = copyAlbumName
+                    copyTargets = null
+                    copyBusy = true
+                    galleryScope.launch {
+                        try {
+                            val result = withContext(Dispatchers.IO) {
+                                copyToGalleryAlbum(activity.contentResolver, chosen, name)
+                            }
+                            copyResult = "${result.completed} verified copies saved; ${result.failed} failed. Originals unchanged."
+                            selection = emptySet()
+                            refresh()
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (_: Exception) { copyResult = "Copy interrupted. Completed copies may remain; originals unchanged." }
+                        finally { copyBusy = false }
+                    }
+                }) { Text("Create copies") }
+            },
+            dismissButton = { TextButton(onClick = { copyTargets = null }) { Text("Cancel") } })
     }
     if (ready) pendingShare?.let { targets ->
         AlertDialog(onDismissRequest = { pendingShare = null },
@@ -204,8 +261,16 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
                         TextButton(onClick = { opened = null; selection = emptySet(); album = null }) { Text("Back") }
                 }, actions = {
                     if (selection.isNotEmpty()) {
-                        TextButton(onClick = { pendingShare = selection }) { Text("Share") }
-                        if (Build.VERSION.SDK_INT >= 30) TextButton(onClick = { moveToTrash(selection) }) { Text("Trash") }
+                        TextButton(enabled = ready && !copyBusy, onClick = { selectionMenu = true }) { Text("Actions") }
+                        DropdownMenu(expanded = selectionMenu, onDismissRequest = { selectionMenu = false }) {
+                            DropdownMenuItem(text = { Text("Share originals") }, onClick = { selectionMenu = false; pendingShare = selection })
+                            if (Build.VERSION.SDK_INT >= 29) DropdownMenuItem(text = { Text("Copy to album") }, onClick = {
+                                selectionMenu = false; chooseAlbumCopy(selection)
+                            })
+                            if (Build.VERSION.SDK_INT >= 30) DropdownMenuItem(text = { Text("Move to trash") }, onClick = {
+                                selectionMenu = false; moveToTrash(selection)
+                            })
+                        }
                     } else if (current == null) TextButton(onClick = refresh) { Text("Refresh") }
                 })
         },
@@ -222,6 +287,16 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().padding(horizontal = 12.dp)) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp)) }
+            if (copyBusy) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("Copying and verifying files… Originals stay unchanged.")
+            }
+            copyResult?.let { message ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { copyResult = null }) { Text("Dismiss") }
+                }
+            }
             if (current != null) {
                 Viewer(current, Modifier.weight(1f))
                 val index = visible.indexOfFirst { it.uri == current.uri }
@@ -232,9 +307,12 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
                 }
                 Text("${current.album} • ${current.width} × ${current.height} • ${current.bytes / 1024} KB")
                 Text(DateFormat.getDateTimeInstance().format(Date(current.taken)), style = MaterialTheme.typography.bodySmall)
-                Row { TextButton(onClick = { pendingShare = setOf(current.uri) }) { Text("Share original") }
-                    if (!current.video && Build.VERSION.SDK_INT >= 29) TextButton(onClick = { editorUri = current.uri }) { Text("Edit") }
-                    if (Build.VERSION.SDK_INT >= 30) TextButton(onClick = { moveToTrash(setOf(current.uri)) }) { Text("Move to trash") } }
+                Row {
+                    TextButton(enabled = !copyBusy, onClick = { pendingShare = setOf(current.uri) }) { Text("Share") }
+                    if (!current.video && Build.VERSION.SDK_INT >= 29) TextButton(enabled = !copyBusy, onClick = { editorUri = current.uri }) { Text("Edit") }
+                    if (Build.VERSION.SDK_INT >= 29) TextButton(enabled = !copyBusy, onClick = { chooseAlbumCopy(setOf(current.uri)) }) { Text("Copy") }
+                    if (Build.VERSION.SDK_INT >= 30) TextButton(enabled = !copyBusy, onClick = { moveToTrash(setOf(current.uri)) }) { Text("Trash") }
+                }
             } else if (tab == "Trash") {
                 Text("Recently deleted", style = MaterialTheme.typography.headlineSmall)
                 Text("Restore items Android makes visible to Gallery. Android controls retention and may remove expired items. No permanent-delete action is available.", style = MaterialTheme.typography.bodyMedium)
