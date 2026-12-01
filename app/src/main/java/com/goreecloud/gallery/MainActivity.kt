@@ -12,8 +12,6 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.util.Size
-import android.widget.MediaController
-import android.widget.VideoView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -38,7 +36,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
 import com.goreecloud.ui.material3.GoreeDestination
 import com.goreecloud.ui.material3.GoreeFloatingNavigationBar
@@ -53,6 +50,7 @@ import androidx.compose.ui.semantics.selected
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
@@ -60,11 +58,13 @@ import java.util.Date
 
 class MainActivity : ComponentActivity() {
     private var revision by mutableIntStateOf(0)
+    private var foreground by mutableStateOf(false)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { GoreeCloudExpressiveTheme { Gallery(revision) { revision++ } } }
+        setContent { GoreeCloudExpressiveTheme { Gallery(revision, foreground) { revision++ } } }
     }
-    override fun onResume() { super.onResume(); revision++ }
+    override fun onResume() { super.onResume(); revision++; foreground = true }
+    override fun onPause() { foreground = false; super.onPause() }
 }
 
 private fun Activity.allowed(permission: String) =
@@ -78,7 +78,7 @@ private fun Activity.permissions(): Array<String> = when {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Gallery(revision: Int, refresh: () -> Unit) {
+fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     val activity = LocalActivity.current ?: return
     val prefs = remember { activity.getSharedPreferences("gallery-local", 0) }
     var favorites by remember { mutableStateOf(prefs.getStringSet("favorites", emptySet())!!.toSet()) }
@@ -87,6 +87,8 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var album by remember { mutableStateOf<String?>(null) }
     var opened by remember { mutableStateOf<String?>(null) }
+    var slideshow by remember { mutableStateOf(false) }
+    var slideSeconds by remember { mutableIntStateOf(5) }
     var selection by remember { mutableStateOf(emptySet<String>()) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -189,6 +191,24 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
     val visible = remember(items, query, activeFilter, favorites, album) { filterMedia(items, query, activeFilter, favorites, album) }
     val current = items.firstOrNull { it.uri == opened }
     val albumTitle = items.firstOrNull { it.albumKey == album }?.album
+    LaunchedEffect(slideshow, ready, foreground, current?.uri, visible, slideSeconds, editorUri, copyTargets, pendingShare) {
+        if (!slideshow) return@LaunchedEffect
+        val uri = current?.uri
+        if (!ready || !foreground || uri == null || current?.video != false ||
+            editorUri != null || copyTargets != null || pendingShare != null || copyBusy) {
+            slideshow = false
+            return@LaunchedEffect
+        }
+        val next = nextSlideshowPhoto(visible, uri)
+        if (next == null) {
+            // Display the last frame for the same interval before stopping.
+            delay(slideSeconds * 1000L)
+            slideshow = false
+        } else {
+            delay(slideSeconds * 1000L)
+            opened = next
+        }
+    }
     if (ready && Build.VERSION.SDK_INT >= 29) items.firstOrNull { it.uri == editorUri && !it.video }?.let { entry ->
         PhotoEditor(entry, onClose = { editorUri = null }, onSaved = {
             editorUri = null; error = null; refresh()
@@ -251,14 +271,14 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
             dismissButton = { TextButton(onClick = { pendingShare = null }) { Text("Cancel") } })
     }
     BackHandler(current != null || selection.isNotEmpty() || album != null) {
-        when { current != null -> opened = null; selection.isNotEmpty() -> selection = emptySet(); else -> album = null }
+        when { current != null -> { slideshow = false; opened = null }; selection.isNotEmpty() -> selection = emptySet(); else -> album = null }
     }
     Scaffold(
         topBar = {
             TopAppBar(title = { Text(if (selection.isNotEmpty()) "${selection.size} selected" else current?.name ?: albumTitle ?: "Gallery", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     if (current != null || selection.isNotEmpty() || album != null)
-                        TextButton(onClick = { opened = null; selection = emptySet(); album = null }) { Text("Back") }
+                        TextButton(onClick = { slideshow = false; opened = null; selection = emptySet(); album = null }) { Text("Back") }
                 }, actions = {
                     if (selection.isNotEmpty()) {
                         TextButton(enabled = ready && !copyBusy, onClick = { selectionMenu = true }) { Text("Actions") }
@@ -298,20 +318,29 @@ fun Gallery(revision: Int, refresh: () -> Unit) {
                 }
             }
             if (current != null) {
-                Viewer(current, Modifier.weight(1f))
+                key(current.uri) { Viewer(current, foreground, Modifier.weight(1f)) }
                 val index = visible.indexOfFirst { it.uri == current.uri }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    TextButton(enabled = index > 0, onClick = { opened = visible[index - 1].uri }) { Text("Previous") }
+                    TextButton(enabled = index > 0, onClick = { slideshow = false; opened = visible[index - 1].uri }) { Text("Previous") }
                     TextButton(onClick = { favorite(current.uri) }) { Text(if (current.uri in favorites) "Unfavorite" else "Favorite") }
-                    TextButton(enabled = index >= 0 && index < visible.lastIndex, onClick = { opened = visible[index + 1].uri }) { Text("Next") }
+                    TextButton(enabled = index >= 0 && index < visible.lastIndex, onClick = { slideshow = false; opened = visible[index + 1].uri }) { Text("Next") }
                 }
                 Text("${current.album} • ${current.width} × ${current.height} • ${current.bytes / 1024} KB")
                 Text(DateFormat.getDateTimeInstance().format(Date(current.taken)), style = MaterialTheme.typography.bodySmall)
+                if (!current.video) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    TextButton(enabled = foreground && !copyBusy && (slideshow || nextSlideshowPhoto(visible, current.uri) != null),
+                        onClick = { slideshow = !slideshow }) {
+                        Text(if (slideshow) "Stop slideshow" else "Slideshow")
+                    }
+                    TextButton(onClick = { slideSeconds = when (slideSeconds) { 3 -> 5; 5 -> 10; else -> 3 } }) {
+                        Text("Interval: " + slideSeconds + "s")
+                    }
+                }
                 Row {
-                    TextButton(enabled = !copyBusy, onClick = { pendingShare = setOf(current.uri) }) { Text("Share") }
-                    if (!current.video && Build.VERSION.SDK_INT >= 29) TextButton(enabled = !copyBusy, onClick = { editorUri = current.uri }) { Text("Edit") }
-                    if (Build.VERSION.SDK_INT >= 29) TextButton(enabled = !copyBusy, onClick = { chooseAlbumCopy(setOf(current.uri)) }) { Text("Copy") }
-                    if (Build.VERSION.SDK_INT >= 30) TextButton(enabled = !copyBusy, onClick = { moveToTrash(setOf(current.uri)) }) { Text("Trash") }
+                    TextButton(enabled = !copyBusy && !slideshow, onClick = { pendingShare = setOf(current.uri) }) { Text("Share") }
+                    if (!current.video && Build.VERSION.SDK_INT >= 29) TextButton(enabled = !copyBusy && !slideshow, onClick = { editorUri = current.uri }) { Text("Edit") }
+                    if (Build.VERSION.SDK_INT >= 29) TextButton(enabled = !copyBusy && !slideshow, onClick = { chooseAlbumCopy(setOf(current.uri)) }) { Text("Copy") }
+                    if (Build.VERSION.SDK_INT >= 30) TextButton(enabled = !copyBusy && !slideshow, onClick = { moveToTrash(setOf(current.uri)) }) { Text("Trash") }
                 }
             } else if (tab == "Trash") {
                 Text("Recently deleted", style = MaterialTheme.typography.headlineSmall)
@@ -425,20 +454,10 @@ private fun Thumbnail(entry: MediaEntry, modifier: Modifier) {
 }
 
 @Composable
-private fun Viewer(entry: MediaEntry, modifier: Modifier) {
+private fun Viewer(entry: MediaEntry, foreground: Boolean, modifier: Modifier) {
     val context = LocalContext.current
     if (entry.video) {
-        key(entry.uri) {
-            AndroidView(modifier = modifier.fillMaxWidth(), factory = { ctx ->
-                VideoView(ctx).apply {
-                    val controls = MediaController(ctx)
-                    controls.setAnchorView(this)
-                    setMediaController(controls)
-                    setVideoURI(Uri.parse(entry.uri))
-                    setOnPreparedListener { controls.show() }
-                }
-            }, onRelease = { it.stopPlayback() })
-        }
+        LocalVideoPlayer(entry, foreground, modifier)
     } else {
         val bitmap by produceState<Bitmap?>(null, entry.uri) {
             value = null
