@@ -5,6 +5,7 @@ import android.content.ContentUris
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.provider.MediaStore
 import java.time.Instant
 import java.time.LocalDate
@@ -60,10 +61,12 @@ fun sampleSizeFor(width: Int, height: Int, maxEdge: Int): Int {
     return sample
 }
 
-fun readMedia(resolver: ContentResolver, images: Boolean, videos: Boolean, trashed: Boolean = false): List<MediaEntry> {
+fun readMedia(resolver: ContentResolver, images: Boolean, videos: Boolean, trashed: Boolean = false,
+    signal: CancellationSignal? = null): List<MediaEntry> {
     if (trashed && Build.VERSION.SDK_INT < 30) return emptyList()
     val results = mutableListOf<MediaEntry>()
     fun read(collection: Uri) {
+        signal?.throwIfCanceled()
         val columns = arrayOf("_id", "_display_name", "bucket_display_name", "mime_type",
             "datetaken", "date_added", "_size", "width", "height", "bucket_id") +
             if (Build.VERSION.SDK_INT >= 29) arrayOf("volume_name", "relative_path") else emptyArray()
@@ -71,10 +74,11 @@ fun readMedia(resolver: ContentResolver, images: Boolean, videos: Boolean, trash
         val cursor = if (Build.VERSION.SDK_INT >= 30 && trashed) {
             resolver.query(collection, projection, Bundle().apply {
                 putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
-            }, null)
-        } else resolver.query(collection, projection, null, null, null)
+            }, signal)
+        } else resolver.query(collection, projection, null, null, null, signal)
         cursor?.use { c ->
             while (c.moveToNext()) {
+                signal?.throwIfCanceled()
                 if (trashed && c.getInt(c.getColumnIndexOrThrow(MediaStore.MediaColumns.IS_TRASHED)) != 1) continue
                 val label = c.getString(2) ?: "Other"
                 val volume = if (Build.VERSION.SDK_INT >= 29) c.getString(10) else null
@@ -90,5 +94,6 @@ fun readMedia(resolver: ContentResolver, images: Boolean, videos: Boolean, trash
     }
     if (images) read(MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
     if (videos) read(MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
-    return results.sortedByDescending { it.taken }
+    signal?.throwIfCanceled()
+    return results.sortedWith(compareByDescending<MediaEntry> { it.taken }.thenBy { it.uri })
 }
