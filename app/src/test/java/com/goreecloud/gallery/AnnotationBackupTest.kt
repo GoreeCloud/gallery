@@ -7,6 +7,18 @@ class AnnotationBackupTest {
     private fun photo(id: Int) = MediaEntry("content://media/external/images/media/$id","Photo$id.jpg","Camera","image/jpeg",0,1048576,100,100)
     private fun values(entry: MediaEntry, rating: Int = 5) =
         requireNotNull(changeAnnotation(emptyMap(),entry,rating,"Synthetic private note"))
+    @Test fun independentPythonKnownAnswerWithUnicodePassphrase() {
+        // Fixed salt and nonce are ONLY for this synthetic known-answer test.
+        // Generated independently with Python hashlib.pbkdf2_hmac and cryptography AESGCM.
+        val envelope = java.util.Base64.getDecoder().decode(
+            "R0NBTk5PMDEAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRob75WfT/A6EXKZeBk1U3R6/b6e9M66fKLUUgHQm7QTA2TtMN5TPgCxeIX5DC0WgIke4KIExFDzoEDp6O75dTX2eoV7vE1MW/RiA+Nvvk/q9GeITwQ+VnrqogxvX/svJI/27AftNumD6+SyLXm5ZIzMmjzYyBEW4kMMaZiKO0NV8uxsOoqQmiScwuSpu2w8OnclwEbmYxLQ5UAKXdk/4OoMg+4LBDV2/jIjKSi9y2HQB20Hep4A5MUpjjtVDaGvpA==")
+        val uri = "content://media/external/images/media/123"
+        val expected = mapOf(uri to MediaAnnotation(uri,"ab".repeat(32),4,"Synthetic recovery fixture — café"))
+        val password = "synthetic vector café".toCharArray()
+        try {
+            assertEquals(expected,decryptAnnotationBackup(envelope,password))
+        } finally { password.fill('\u0000') }
+    }
     @Test fun encryptedRoundtripAndTamperRejection() {
         val records = values(photo(1))
         val password = "synthetic test password".toCharArray()
