@@ -12,6 +12,8 @@ data class EditHistory(
     fun commit(next: EditSpec, key: String? = null): EditHistory {
         if (next == current) return this
         val merge = key != null && key == gesture
+        // Returning to the gesture start must not leave an invisible undo step.
+        if (merge && past.lastOrNull() == next) return EditHistory(next, past.dropLast(1))
         return EditHistory(next, if (merge) past else (past + current).takeLast(EDIT_HISTORY_LIMIT),
             emptyList(), key)
     }
@@ -35,3 +37,8 @@ enum class PhotoFilter(val label: String, val brightness: Int, val contrast: Int
     fun matches(spec: EditSpec) = spec.brightness == brightness && spec.contrast == contrast &&
         spec.saturation == saturation && spec.warmth == warmth
 }
+
+
+/** Comparison is presentation-only; it never replaces the current edit snapshot. */
+fun editorPreviewSpec(spec: EditSpec, showOriginal: Boolean): EditSpec =
+    if (showOriginal) EditSpec() else spec

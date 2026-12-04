@@ -48,6 +48,20 @@ class EditHistoryTest {
         assertTrue(PhotoFilter.Warm.warmth > 0)
         assertTrue(PhotoFilter.Cool.warmth < 0)
     }
+    @Test fun returningSliderToStartDoesNotLeaveInvisibleUndo() {
+        val base = EditHistory().commit(EditSpec(mirror = true))
+        val h = base.commit(base.current.copy(brightness = 30), "brightness")
+            .commit(base.current, "brightness").finishGesture()
+        assertEquals(base.current, h.current)
+        assertEquals(base.past, h.past)
+        assertEquals(EditSpec(), h.undo().current)
+    }
+    @Test fun comparisonDoesNotMutateEditsOrHistory() {
+        val h = EditHistory().commit(EditSpec(quarterTurns = 1, warmth = 30))
+        assertEquals(EditSpec(), editorPreviewSpec(h.current, true))
+        assertEquals(h.current, editorPreviewSpec(h.current, false))
+        assertEquals(EditSpec(), h.undo().current)
+    }
     @Test fun unchangedEditDoesNotAddHistory() {
         assertTrue(EditHistory().commit(EditSpec()).past.isEmpty())
     }

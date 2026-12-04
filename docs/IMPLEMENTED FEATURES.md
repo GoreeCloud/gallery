@@ -1,0 +1,17 @@
+# Implemented features
+
+Native Android source only (min SDK 26, target 35). API-specific behavior is qualified separately.
+
+| Area | Implemented source behavior | Limit / evidence |
+| --- | --- | --- |
+| Library | Date timeline, volume/path-aware albums, favorites, filename/album search, photo/video filtering, three densities | Android selected-media access; revalidation on resume; large-library profiling pending |
+| Viewer | Bounded thumbnails/photo preview, pinch and accessible zoom, local video play/pause/seek, details | Video thumbnails Android 10+; runtime acceptance pending |
+| Slideshow | Photo-only, 3/5/10-second intervals; foreground and permission lifecycle controls | Device acceptance pending |
+| Organization | Multi-select, original sharing with disclosure, SHA-256 checked copy-first album creation | Android 10+ copies, max 20; accessible source stream only; no arbitrary moves |
+| Recovery | Android system-confirmed trash and restore | Android 11+; provider visibility varies; no permanent deletion |
+| Editor | Rotate, flip, aspect and freeform crops, brightness, contrast, saturation, warmth, seven presets, 50-step bounded history | New JPEG up to 2048px; metadata/animation/transparency not preserved; originals never opened for write |
+| Comparison | Candidate original/edited toggle, separate presentation state; save and edits paused while original shown | 0.1.8-dev candidate, CI and device qualification pending |
+| Duplicates | In-memory exact accessible-byte review and paged comparison | 500 candidates / 1 GiB declared size; no automatic removal |
+| Privacy | No Internet permission, account, telemetry or automatic upload; backup disabled in manifest | Original-file sharing/copy may retain metadata; no centralized runtime enforcement claim |
+
+Verified baseline: PR #8 exact head 49ae9cc6f80041ed89d8338f2c92aa86f2d6e1d4 hosted unit tests, assembly and lint passed. Physical-device, icon, visual fidelity and signed-release gates remain open. See README for limitations.
