@@ -29,7 +29,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-internal enum class GalleryGlyph { Photos, Favorite, More, Back, Next, Search, Close, Grid, Share, Edit, Shield, Settings, Play, Duplicates, ClearFavorite, Adjust, Crop, Filters, Chevron }
+internal enum class GalleryGlyph { Photos, Favorite, More, Back, Next, Search, Close, Grid, Share, Edit, Shield, Settings, Play, Duplicates, ClearFavorite, Adjust, Crop, Filters, Chevron, Trash }
 
 internal fun galleryDayLabel(day: LocalDate?, today: LocalDate = LocalDate.now()): String = when (day) {
     null -> "Unknown date"
@@ -59,6 +59,7 @@ internal fun GalleryIcon(glyph: GalleryGlyph, modifier: Modifier = Modifier, tin
         GalleryGlyph.Edit -> R.drawable.gc_glyph_edit
         GalleryGlyph.Shield -> R.drawable.gc_glyph_shield
         GalleryGlyph.Settings -> R.drawable.gc_glyph_settings
+        GalleryGlyph.Trash -> R.drawable.gallery_glyph_trash
         else -> null
     }
     if (resource != null) {
@@ -103,7 +104,7 @@ internal fun GalleryAction(glyph: GalleryGlyph, label: String, enabled: Boolean 
         Text(label, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
     }
 }
-internal val galleryDestinations = listOf("Photos", "Albums", "Favorites")
+internal val galleryDestinations = listOf("Photos", "Albums", "Favorites", "Settings")
 
 /** Labeled destination glyphs, with distinct outline and filled states. No floating pill or boxed shortcut. */
 @Composable
@@ -111,13 +112,14 @@ internal fun GalleryNavigation(tab: String, onNavigate: (String) -> Unit) {
     Surface(color = MaterialTheme.colorScheme.background) {
         Column {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(Modifier.fillMaxWidth().navigationBarsPadding().selectableGroup().padding(horizontal = 12.dp)) {
+            Row(Modifier.fillMaxWidth().navigationBarsPadding().selectableGroup().padding(horizontal = 4.dp)) {
                 galleryDestinations.forEach { name ->
                     val active = name == tab
                     val icon = when (name) {
                         "Photos" -> if (active) R.drawable.gallery_nav_photos_selected else R.drawable.gallery_nav_photos
                         "Albums" -> if (active) R.drawable.gallery_nav_albums_selected else R.drawable.gallery_nav_albums
-                        else -> if (active) R.drawable.gallery_nav_favorites_selected else R.drawable.gallery_nav_favorites
+                        "Favorites" -> if (active) R.drawable.gallery_nav_favorites_selected else R.drawable.gallery_nav_favorites
+                        else -> if (active) R.drawable.gallery_nav_settings_selected else R.drawable.gc_glyph_settings
                     }
                     val tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     Column(Modifier.weight(1f).heightIn(min = 60.dp).selectable(

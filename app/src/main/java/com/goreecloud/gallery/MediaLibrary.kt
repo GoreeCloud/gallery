@@ -62,7 +62,7 @@ fun sampleSizeFor(width: Int, height: Int, maxEdge: Int): Int {
 }
 
 fun readMedia(resolver: ContentResolver, images: Boolean, videos: Boolean, trashed: Boolean = false,
-    signal: CancellationSignal? = null): List<MediaEntry> {
+    signal: CancellationSignal? = null, requireComplete: Boolean = false): List<MediaEntry> {
     if (trashed && Build.VERSION.SDK_INT < 30) return emptyList()
     val results = mutableListOf<MediaEntry>()
     fun read(collection: Uri) {
@@ -76,6 +76,7 @@ fun readMedia(resolver: ContentResolver, images: Boolean, videos: Boolean, trash
                 putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
             }, signal)
         } else resolver.query(collection, projection, null, null, null, signal)
+        if (requireComplete && cursor == null) error("Media provider returned no cursor")
         cursor?.use { c ->
             while (c.moveToNext()) {
                 signal?.throwIfCanceled()

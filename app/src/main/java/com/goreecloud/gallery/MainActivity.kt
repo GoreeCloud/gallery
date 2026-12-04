@@ -19,7 +19,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import android.graphics.drawable.ColorDrawable
+import androidx.core.graphics.drawable.toDrawable
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -72,7 +72,7 @@ class MainActivity : ComponentActivity() {
         val canvas = barCanvas ?: return
         // The app owns a solid canvas and reserves the real system insets.
         // Avoid a second platform scrim over the protected three-button area.
-        window.setBackgroundDrawable(ColorDrawable(canvas))
+        window.setBackgroundDrawable(canvas.toDrawable())
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = lightBarCanvas
@@ -149,6 +149,10 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     var searchOpen by remember { mutableStateOf(false) }
     var libraryMenu by remember { mutableStateOf(false) }
     var clearFavoritesConfirm by remember { mutableStateOf(false) }
+    var cornersOpen by remember { mutableStateOf(false) }
+    var photoCorners by remember { mutableStateOf(photoCornersFromPreference(prefs.getString("photoCorners", null))) }
+    var albumTrashPlan by remember(revision, foreground) { mutableStateOf<AlbumTrashPlan?>(null) }
+    var albumTrashBusy by remember { mutableStateOf(false) }
     val galleryScope = rememberCoroutineScope()
     var trashEntries by remember { mutableStateOf(emptyList<MediaEntry>()) }
     var trashRevision by remember { mutableIntStateOf(-1) }
@@ -159,6 +163,16 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     val trash = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
         if (it.resultCode == Activity.RESULT_OK) { opened = null; selection = emptySet(); refresh() }
     }
+    val albumTrash = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        if (it.resultCode == Activity.RESULT_OK) {
+            album = null; opened = null; selection = emptySet(); query = ""; searchOpen = false
+        }
+        refresh()
+    }
+    fun fullLibraryAccess(): Boolean =
+        if (Build.VERSION.SDK_INT >= 33) activity.allowed(Manifest.permission.READ_MEDIA_IMAGES) &&
+            activity.allowed(Manifest.permission.READ_MEDIA_VIDEO)
+        else activity.allowed(Manifest.permission.READ_EXTERNAL_STORAGE)
     val old = Build.VERSION.SDK_INT < 33 && activity.allowed(Manifest.permission.READ_EXTERNAL_STORAGE)
     val partial = Build.VERSION.SDK_INT >= 34 && activity.allowed(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
     val photos = old || activity.allowed(Manifest.permission.READ_MEDIA_IMAGES) || partial
@@ -278,6 +292,53 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     val activeFilter = if (tab == "Favorites") MediaFilter.Favorites else filter
     val visible = remember(items, query, activeFilter, favorites, album) { filterMedia(items, query, activeFilter, favorites, album) }
     val current = remember(items, opened) { items.firstOrNull { it.uri == opened } }
+    val albumTrashContext by rememberUpdatedState(Triple(revision, foreground, tab))
+    val albumTrashAvailable = Build.VERSION.SDK_INT >= 30 && fullLibraryAccess() &&
+        ready && foreground && !loading && error == null && !copyBusy && !albumTrashBusy
+    fun requestAlbumTrash(key: String) {
+        if (!albumTrashAvailable) {
+            error = "Album deletion requires a current library and full photo and video access."
+            return
+        }
+        val plan = planAlbumTrash(items, key)
+        if (plan == null) {
+            error = "This album is empty or exceeds the 2000-item request limit. Select smaller groups of media."
+            return
+        }
+        albumTrashPlan = plan
+    }
+    if (albumTrashPlan != null && albumTrashAvailable && tab == "Albums") {
+        val plan = requireNotNull(albumTrashPlan)
+        AlertDialog(onDismissRequest = { albumTrashPlan = null },
+            title = { Text("Delete album?") },
+            text = { Text("Move all ${plan.entries.size} indexed photos and videos from “${plan.title}” to Android's trash? The album will disappear when no active media remain. This affects other gallery apps too. Android manages retention; other files in the folder are not removed.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    albumTrashPlan = null
+                    albumTrashBusy = true
+                    val originalContext = Triple(revision, foreground, tab)
+                    galleryScope.launch {
+                        try {
+                            val fresh = mediaProviderCall { signal ->
+                                readMedia(activity.contentResolver, true, true, signal = signal, requireComplete = true)
+                            }
+                            if (albumTrashContext != originalContext || !fullLibraryAccess() ||
+                                !albumTrashStillMatches(plan, fresh)) {
+                                error = "Album contents or access changed. Refresh and review the album again."
+                                refresh()
+                            } else {
+                                val pending = MediaStore.createTrashRequest(activity.contentResolver,
+                                    plan.entries.map { it.uri.toUri() }, true)
+                                albumTrash.launch(IntentSenderRequest.Builder(pending.intentSender).build())
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (_: Exception) { error = "Could not request album deletion. No permanent deletion was attempted." }
+                        finally { albumTrashBusy = false }
+                    }
+                }) { Text("Move album to trash") }
+            },
+            dismissButton = { TextButton(onClick = { albumTrashPlan = null }) { Text("Cancel") } })
+    }
     val albumTitle = remember(items, album) { items.firstOrNull { it.albumKey == album }?.album }
     // Do not retain contextual media panels across permission revisions or foreground changes.
     var viewerMenu by remember(current?.uri, revision, foreground) { mutableStateOf(false) }
@@ -377,7 +438,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     }
     fun navigate(name: String) {
         trashRevision = -1; tab = name; album = null; filter = MediaFilter.All
-        query = ""; searchOpen = false; selection = emptySet(); libraryMenu = false
+        query = ""; searchOpen = false; selection = emptySet(); libraryMenu = false; albumTrashPlan = null
     }
     fun back() {
         when {
@@ -385,10 +446,10 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             selection.isNotEmpty() -> selection = emptySet()
             searchOpen -> { searchOpen = false; query = "" }
             album != null -> album = null
-            tab == "Trash" || tab == "Privacy" -> navigate("Photos")
+            tab == "Trash" || tab == "Settings" -> navigate("Photos")
         }
     }
-    if (clearFavoritesConfirm && foreground && tab == "Privacy") {
+    if (clearFavoritesConfirm && foreground && tab == "Settings") {
         AlertDialog(onDismissRequest = { clearFavoritesConfirm = false },
             title = { Text("Clear favorites?") },
             text = { Text("Remove all local favorite marks. Your photos and videos stay unchanged.") },
@@ -397,11 +458,33 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             }) { Text("Clear favorites") } },
             dismissButton = { TextButton(onClick = { clearFavoritesConfirm = false }) { Text("Cancel") } })
     }
-    LaunchedEffect(tab, foreground) { if (tab != "Privacy" || !foreground) clearFavoritesConfirm = false }
+    LaunchedEffect(tab, foreground) {
+        if (tab != "Settings" || !foreground) { clearFavoritesConfirm = false; cornersOpen = false }
+    }
+    if (cornersOpen && tab == "Settings" && foreground) {
+        AlertDialog(onDismissRequest = { cornersOpen = false },
+            title = { Text("Photo corners") },
+            text = {
+                Column {
+                    Text("Choose the thumbnail shape on the Photos tab. Original files are unchanged.")
+                    PhotoCorners.entries.forEach { option ->
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
+                            photoCorners = option; prefs.edit { putString("photoCorners", option.name) }; cornersOpen = false
+                        }, verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = photoCorners == option, onClick = null)
+                            Spacer(Modifier.width(12.dp))
+                            Text(option.label, Modifier.weight(1f))
+                            Box(Modifier.size(34.dp).clip(RoundedCornerShape(option.radiusDp.dp)).background(MaterialTheme.colorScheme.primaryContainer))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { cornersOpen = false }) { Text("Done") } })
+    }
     val viewerActive = current != null
-    val canSearch = !viewerActive && selection.isEmpty() && tab != "Trash" && tab != "Privacy" && (photos || videos)
-    val canBack = viewerActive || selection.isNotEmpty() || album != null || searchOpen || tab == "Trash" || tab == "Privacy"
-    BackHandler(canBack) { back() }
+    val canSearch = !viewerActive && selection.isEmpty() && tab != "Trash" && tab != "Settings" && (photos || videos)
+    val canBack = viewerActive || selection.isNotEmpty() || album != null || searchOpen || tab == "Trash"
+    BackHandler(canBack || tab == "Settings") { back() }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -420,24 +503,20 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                     GalleryIconButton(GalleryGlyph.Close, "Clear search", onClick = { query = "" })
                 }
             } else {
-                Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 56.dp).padding(horizontal = 12.dp),
+                Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 48.dp).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     if (canBack) GalleryIconButton(GalleryGlyph.Back, "Back", onClick = ::back)
-                    Column(Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 8.dp)) {
+                    Column(Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 2.dp)) {
                         Text(when {
                             selection.isNotEmpty() -> "${selection.size} selected"
                             current != null -> current.name
                             albumTitle != null -> albumTitle
                             else -> tab
-                        }, style = if (viewerActive || canBack) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                        }, style = MaterialTheme.typography.titleLarge,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (current != null) Text(current.album, style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        else if (canSearch && ready && !loading && (tab != "Albums" || album != null) && visible.isNotEmpty()) {
-                            Text("${visible.size} " + (if (visible.size == 1) "item" else "items") +
-                                (if (filter != MediaFilter.All && tab != "Favorites") " · " + filter.name else ""),
-                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+
                     }
                     if (selection.isNotEmpty()) {
                         Box {
@@ -465,6 +544,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                                     }
                                 if (canSearch && (tab != "Albums" || album != null)) {
                                     HorizontalDivider()
+                                    DropdownMenuItem(text = { Text("${visible.size} items" + if (filter != MediaFilter.All && tab != "Favorites") " · " + filter.name else "") }, enabled = false, onClick = {})
                                     GridDensity.entries.forEach { option ->
                                         DropdownMenuItem(text = { Text("Grid: " + option.name + if (option == density) " (selected)" else "") },
                                             onClick = {
@@ -479,8 +559,14 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                                 HorizontalDivider()
                                 if (Build.VERSION.SDK_INT >= 30 && tab != "Trash")
                                     DropdownMenuItem(text = { Text("Recently deleted") }, onClick = { navigate("Trash") })
-                                if (tab != "Privacy")
-                                    DropdownMenuItem(text = { Text("Privacy and settings") }, onClick = { navigate("Privacy") })
+                                if (tab == "Albums" && album != null && Build.VERSION.SDK_INT >= 30) {
+                                    val key = album
+                                    DropdownMenuItem(text = { Text("Delete album…", color = if (albumTrashAvailable) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) },
+                                        enabled = albumTrashAvailable, onClick = { libraryMenu = false; key?.let(::requestAlbumTrash) })
+                                    if (!fullLibraryAccess()) DropdownMenuItem(text = { Text("Full media access required for album deletion") }, enabled = false, onClick = {})
+                                }
+                                if (tab != "Settings")
+                                    DropdownMenuItem(text = { Text("Settings") }, onClick = { navigate("Settings") })
                             }
                         }
                     }
@@ -495,6 +581,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp)) }
+            if (albumTrashBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (copyBusy) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text("Copying and verifying files… Originals stay unchanged.")
@@ -577,9 +664,16 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                         HorizontalDivider()
                     }
                 }
-            } else if (tab == "Privacy") {
+            } else if (tab == "Settings") {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-                    Text("On this device", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+                    Text("Appearance", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+                    GallerySettingRow(GalleryGlyph.Grid, "Photo corners", photoCorners.label, onClick = { cornersOpen = true })
+                    HorizontalDivider()
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        GallerySettingRow(GalleryGlyph.Trash, "Recently deleted", "Review and restore trashed media", onClick = { navigate("Trash") })
+                        HorizontalDivider()
+                    }
+                    Text("On this device", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
                     Text("No account, internet permission, analytics or automatic uploads. Original sharing may include location metadata.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(16.dp))
@@ -605,7 +699,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                         Text("Choose the photos and videos Gallery can see.", style = MaterialTheme.typography.bodyMedium,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Button(onClick = { request.launch(activity.permissions()) }) { Text("Choose media access") }
-                        TextButton(onClick = { navigate("Privacy") }) { Text("Privacy and permissions") }
+                        TextButton(onClick = { navigate("Settings") }) { Text("Privacy and permissions") }
                     }
                 }
             } else {
@@ -619,10 +713,27 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                         items(groups, key = { it.key }) { group ->
                             Column(Modifier.clickable(onClickLabel = "Open album") { album = group.key; query = ""; searchOpen = false }) {
                                 Thumbnail(group.entries.first(), Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(6.dp)), foreground)
-                                Text(group.title, style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 7.dp))
-                                Text("${group.entries.size} items", style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f).padding(top = 5.dp)) {
+                                        Text(group.title, style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${group.entries.size} items", style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    if (Build.VERSION.SDK_INT >= 30) {
+                                        var menu by remember(group.key, revision, foreground) { mutableStateOf(false) }
+                                        Box {
+                                            GalleryIconButton(GalleryGlyph.More, "Album actions for " + group.title,
+                                                enabled = ready && foreground && !copyBusy && !albumTrashBusy, onClick = { menu = true })
+                                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                                DropdownMenuItem(text = { Text("Delete album…") }, enabled = albumTrashAvailable,
+                                                    onClick = { menu = false; requestAlbumTrash(group.key) })
+                                                if (!fullLibraryAccess()) DropdownMenuItem(text = { Text("Full media access required") },
+                                                    enabled = false, onClick = {})
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -638,16 +749,17 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                     }
                     val days = remember(visible) { groupByDay(visible, ZoneId.systemDefault()) }
                     if (days.isNotEmpty()) LazyVerticalGrid(GridCells.Adaptive(density.cellDp.dp), Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 1.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         days.forEach { day ->
                             item(key = "day:" + day.day, span = { GridItemSpan(maxLineSpan) }) {
                                 Text(galleryDayLabel(day.day),
                                     style = MaterialTheme.typography.titleMedium,
-                                    modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 8.dp))
+                                    modifier = Modifier.padding(start = 11.dp, top = 5.dp, bottom = 4.dp))
                             }
                         items(day.entries, key = { it.uri }) { entry ->
                             Box(Modifier.aspectRatio(1f)
+                                .clip(RoundedCornerShape((if (tab == "Photos") photoCorners.radiusDp else 0).dp))
                                 .semantics { selected = entry.uri in selection }
                                 .combinedClickable(onClick = { if (selection.isEmpty()) opened = entry.uri else selection = if (entry.uri in selection) selection - entry.uri else selection + entry.uri },
                                     onLongClick = { selection = selection + entry.uri })) {

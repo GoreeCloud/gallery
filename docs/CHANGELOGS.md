@@ -4,6 +4,7 @@ All versions below are development previews, not published Stable releases.
 
 | Version | Source milestone | Change |
 | --- | --- | --- |
+| 0.1.15-dev (candidate) | December 4, 2026 | Settings bottom destination, persistent rounded Photos grid, compact header, system-confirmed album trash with fresh membership check; three tests. |
 | 0.1.14-dev (candidate) | December 4, 2026 | Visual correction: flat four-route shell, functional glyphs, contextual search/filter, unboxed album covers, permission/settings refinement and full-screen editor; CI/rendered review pending. |
 | 0.1.13-dev | December 4, 2026, PR #14 | Two-request thumbnail concurrency limit, provider cancellation, background preview clearing and two concurrency tests; exact CI 47378056594 and post-merge 47378632253 passed; merged 1a6614d. |
 | 0.1.12-dev | December 4, 2026, PR #13 | Exact no-op gesture history restoration, legacy backup defense, KTX modernization, three regression tests; hosted run 47376861157 passed; merged at 91e6f9c1e5390c5fcdf3b16486eb21dda58e0e74. |

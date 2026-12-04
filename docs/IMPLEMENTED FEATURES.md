@@ -11,6 +11,8 @@ Native Android source only (min SDK 26, target 35). API-specific behavior is qua
 | Viewer refinement | Compact primary actions, contextual menu and scrollable media details; missing metadata accurately labeled | 0.1.11-dev merged after hosted CI; visual/device acceptance pending |
 | Slideshow | Photo-only, 3/5/10-second intervals; foreground and permission lifecycle controls | Device acceptance pending |
 | Organization | Multi-select, original sharing with disclosure, SHA-256 checked copy-first album creation | Android 10+ copies, max 20; accessible source stream only; no arbitrary moves |
+| Appearance | Settings bottom tab, configurable Photos corners default rounded; compact header | 0.1.15-dev candidate, glyph direction praised; exact runtime review pending |
+| Album removal | Full-library album trash with explicit confirmation and fresh identity/membership validation | 0.1.15-dev candidate, Android 11+, full photo/video access, max 2000 items, no permanent removal or folder deletion |
 | Recovery | Android system-confirmed trash and restore | Android 11+; provider visibility varies; no permanent deletion |
 | Editor | Rotate, flip, aspect and freeform crops, brightness, contrast, saturation, warmth, seven presets, 50-step bounded history | New JPEG up to 2048px; metadata/animation/transparency not preserved; originals never opened for write |
 | Comparison | Original/edited toggle, separate presentation state; save and edits paused while original shown | 0.1.8-dev exact PR hosted CI passed; device qualification pending |
