@@ -204,7 +204,7 @@ internal fun GalleryEditorModes(active: String, enabled: Boolean, onSelect: (Str
 internal fun MediaContextSheet(entry: MediaEntry, favorite: Boolean, hidden: Boolean,
     onDismiss: () -> Unit, onFavorite: () -> Unit, onHide: () -> Unit,
     onSelect: () -> Unit, onDetails: () -> Unit, onShare: () -> Unit,
-    onEdit: (() -> Unit)?, onCopy: (() -> Unit)?, onTrash: (() -> Unit)?, archiveLabel: String, onArchive: (() -> Unit)?, onCollection: (() -> Unit)?) {
+    onEdit: (() -> Unit)?, onCopy: (() -> Unit)?, onTrash: (() -> Unit)?, archiveLabel: String, onArchive: (() -> Unit)?, onCollection: (() -> Unit)?, onTags: (() -> Unit)?) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth()
@@ -227,6 +227,7 @@ internal fun MediaContextSheet(entry: MediaEntry, favorite: Boolean, hidden: Boo
                 subtitle = "Does not encrypt or move the file")
             onArchive?.let { MediaContextRow(GalleryGlyph.Archive, archiveLabel, it) }
             onCollection?.let { MediaContextRow(GalleryGlyph.Collection, "Add to collection", it) }
+            onTags?.let { MediaContextRow(GalleryGlyph.Edit, "Manage tags", it) }
             MediaContextRow(GalleryGlyph.Share, "Share original", onShare)
             onEdit?.let { MediaContextRow(GalleryGlyph.Edit, "Edit photo", it) }
             onCopy?.let { MediaContextRow(GalleryGlyph.Copy, "Copy to album", it) }
