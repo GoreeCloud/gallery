@@ -3,6 +3,10 @@ package com.goreecloud.gallery
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import kotlinx.coroutines.flow.collect
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -129,6 +133,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     val collectionPrefs = remember { activity.getSharedPreferences("gallery-collections-v1", 0) }
     var collections by remember { mutableStateOf(runCatching { decodeCollections(collectionPrefs.getStringSet("records", emptySet())!!.toSet()) }.getOrNull()) }
     var collectionId by remember { mutableStateOf<String?>(null) }
+    var smartRule by remember { mutableStateOf<SmartRule?>(null) }
+    val smartToday = remember(revision) { java.time.LocalDate.now() }
     var collectionTargets by remember(revision, foreground) { mutableStateOf<Set<String>?>(null) }
     var collectionName by remember { mutableStateOf("") }
     var collectionRename by remember(revision, foreground) { mutableStateOf<String?>(null) }
@@ -195,17 +201,62 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         if (Build.VERSION.SDK_INT >= 33) activity.allowed(Manifest.permission.READ_MEDIA_IMAGES) &&
             activity.allowed(Manifest.permission.READ_MEDIA_VIDEO)
         else activity.allowed(Manifest.permission.READ_EXTERNAL_STORAGE)
+    var mediaChanges by remember { mutableLongStateOf(0L) }
+    var appliedChanges by remember { mutableLongStateOf(0L) }
     val old = Build.VERSION.SDK_INT < 33 && activity.allowed(Manifest.permission.READ_EXTERNAL_STORAGE)
     val partial = Build.VERSION.SDK_INT >= 34 && activity.allowed(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
     val photos = old || activity.allowed(Manifest.permission.READ_MEDIA_IMAGES) || partial
     val videos = old || activity.allowed(Manifest.permission.READ_MEDIA_VIDEO) || partial
+    // Listen only while Gallery is visible and the corresponding access is authorized.
+    // Notifications are hints, not data: always requery with the existing permission gates.
+    DisposableEffect(activity, foreground, photos, videos) {
+        val resolver = activity.contentResolver
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { mediaChanges++ }
+            override fun onChange(selfChange: Boolean, uri: Uri?) { mediaChanges++ }
+        }
+        var registered = false
+        if (foreground && (photos || videos)) {
+            try {
+                if (photos) {
+                    resolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer)
+                    registered = true
+                }
+                if (videos) {
+                    resolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, observer)
+                    registered = true
+                }
+            } catch (_: SecurityException) {
+                // Manual refresh and resume revalidation remain available.
+            } catch (_: IllegalArgumentException) {
+                // Provider unavailable; resume/manual refresh remain available.
+            }
+        }
+        onDispose { if (registered) resolver.unregisterContentObserver(observer) }
+    }
+    val refreshAllowed = foreground && !copyBusy && !albumTrashBusy && editorUri == null &&
+        copyTargets == null && pendingShare == null && collectionTargets == null &&
+        albumTrashPlan == null && batchHideTargets == null && !loading
+    LaunchedEffect(refreshAllowed) {
+        if (refreshAllowed) snapshotFlow { mediaChanges }.collect { seen ->
+            if (seen != appliedChanges) {
+                delay(750)
+                appliedChanges = mediaChanges
+                refresh()
+            }
+        }
+    }
     // Never render or share the previous permission snapshot while a resume/reselection is revalidated.
     val ready = loadedRevision == revision && loadedAccess == (photos to videos)
     val allItems = if (ready) loadedItems else emptyList()
     val activeCollection = collections?.firstOrNull { it.id == collectionId }
-    val items = remember(allItems, hidden, archived, tab, activeCollection) {
+    val items = remember(allItems, hidden, archived, tab, activeCollection, smartRule, smartToday) {
         val scoped = scopedCollection(allItems, hidden, archived, libraryScope(tab))
-        if (tab == "Collection") activeCollection?.let { visibleCollection(it, scoped) }.orEmpty() else scoped
+        when (tab) {
+            "Collection" -> activeCollection?.let { visibleCollection(it, scoped) }.orEmpty()
+            "Smart collection" -> smartRule?.let { rule -> scoped.filter { matchesSmartRule(it, rule, smartToday, ZoneId.systemDefault()) } }.orEmpty()
+            else -> scoped
+        }
     }
     LaunchedEffect(revision, photos, videos) {
         loading = true
@@ -216,8 +267,11 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             loadedAccess = photos to videos
             loadedRevision = revision
             val scoped = scopedCollection(fresh, hidden, archived, libraryScope(tab))
-            val allowed = if (tab == "Collection") collections?.firstOrNull { it.id == collectionId }
-                ?.let { visibleCollection(it, scoped) }.orEmpty() else scoped
+            val allowed = when (tab) {
+                "Collection" -> collections?.firstOrNull { it.id == collectionId }?.let { visibleCollection(it, scoped) }.orEmpty()
+                "Smart collection" -> smartRule?.let { rule -> scoped.filter { matchesSmartRule(it, rule, smartToday, ZoneId.systemDefault()) } }.orEmpty()
+                else -> scoped
+            }
             val allowedUris = allowed.map { it.uri }.toSet()
             pendingShare = pendingShare?.takeIf { it.isNotEmpty() && allowedUris.containsAll(it) }
             if (!allowedUris.containsAll(selection)) { selection = emptySet(); selectionMode = false }
@@ -536,7 +590,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             dismissButton = { TextButton(onClick = { pendingShare = null }) { Text("Cancel") } })
     }
     fun navigate(name: String) {
-        trashRevision = -1; tab = name; album = null; collectionId = null; filter = MediaFilter.All
+        trashRevision = -1; tab = name; album = null; collectionId = null; smartRule = null; filter = MediaFilter.All
         query = ""; searchOpen = false; selection = emptySet(); selectionMode = false; libraryMenu = false; albumTrashPlan = null
         opened = null; editorUri = null; pendingShare = null; copyTargets = null; contextUri = null; contextDetailsUri = null; batchHideTargets = null
         collectionTargets = null; collectionCreate = false; collectionRename = null; collectionDelete = null
@@ -547,6 +601,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             selectionMode -> { selection = emptySet(); selectionMode = false; selectionMenu = false }
             searchOpen -> { searchOpen = false; query = "" }
             album != null -> album = null
+            tab == "Smart collection" -> navigate("Smart collections")
+            tab == "Smart collections" -> navigate("Albums")
             tab == "Collection" -> navigate("Collections")
             tab == "Collections" -> navigate("Albums")
             tab == "Hidden media" || tab == "Archive" || tab == "Trash" || tab == "Library storage" -> navigate("Settings")
@@ -728,9 +784,9 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         }
     }
     val viewerActive = current != null
-    val canSearch = !viewerActive && !selectionMode && tab != "Trash" && tab != "Settings" && tab != "Library storage" && tab != "Collections" && (photos || videos)
-    val canSelect = canActOnMedia() && !viewerActive && visible.isNotEmpty() && (tab in listOf("Photos", "Favorites", "Hidden media", "Archive", "Collection") || (tab == "Albums" && album != null))
-    val canBack = viewerActive || selectionMode || album != null || searchOpen || tab in listOf("Trash", "Hidden media", "Archive", "Library storage", "Collections", "Collection")
+    val canSearch = !viewerActive && !selectionMode && tab != "Trash" && tab != "Settings" && tab != "Library storage" && tab != "Collections" && tab != "Smart collections" && (photos || videos)
+    val canSelect = canActOnMedia() && !viewerActive && visible.isNotEmpty() && (tab in listOf("Photos", "Favorites", "Hidden media", "Archive", "Collection", "Smart collection") || (tab == "Albums" && album != null))
+    val canBack = viewerActive || selectionMode || album != null || searchOpen || tab in listOf("Trash", "Hidden media", "Archive", "Library storage", "Collections", "Collection", "Smart collections", "Smart collection")
     BackHandler(canBack || tab == "Settings") { back() }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -757,6 +813,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                         Text(when {
                             selectionMode -> "${selection.size} selected"
                             current != null -> current.name
+                            tab == "Smart collection" && smartRule != null -> smartRule!!.title
                             tab == "Collection" && activeCollection != null -> activeCollection.title
                             albumTitle != null -> albumTitle
                             else -> tab
@@ -968,6 +1025,9 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                         HorizontalDivider()
                     }
                 }
+            } else if (tab == "Smart collections") {
+                SmartCollectionsScreen(if (ready && foreground && !loading) items else emptyList(), ready && foreground && !loading,
+                    smartToday, onOpen = { rule -> navigate("Smart collection"); smartRule = rule })
             } else if (tab == "Collections") {
                 CollectionLibraryScreen(collections, if (ready && foreground) items else emptyList(),
                     onCreate = { collectionName = ""; collectionCreate = true },
@@ -1037,6 +1097,9 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                         TextButton(onClick = { navigate("Collections") }) { Text("Open") }
                     }
                     HorizontalDivider()
+                    GallerySettingRow(GalleryGlyph.Grid, "Smart collections", "Automatically organized using local media metadata",
+                        onClick = { navigate("Smart collections") })
+                    HorizontalDivider()
                     val groups = remember(visible) { groupAlbums(visible) }
                     if (groups.isEmpty() && !loading && ready) GalleryEmpty("No albums", "Albums appear when media is available.", Modifier.weight(1f))
                     else LazyVerticalGrid(GridCells.Adaptive(144.dp), Modifier.weight(1f),
@@ -1071,7 +1134,9 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                     }
                 } else {
                     if (visible.isEmpty() && !loading && ready) {
-                        if (tab == "Collection" && query.isBlank()) {
+                        if (tab == "Smart collection" && query.isBlank()) {
+                            GalleryEmpty("No matching media", "Media matching this rule will appear automatically. Hidden and archived items are excluded.", Modifier.weight(1f))
+                        } else if (tab == "Collection" && query.isBlank()) {
                             GalleryEmpty("No accessible collection media", "Add visible photos or videos using Add to collection. Hidden, archived or changed files are not shown.", Modifier.weight(1f), glyph = GalleryGlyph.Collection)
                         } else if (tab == "Archive" && query.isBlank()) {
                             GalleryEmpty("No archived media", "Select items and choose Archive to keep them out of the main library.", Modifier.weight(1f), glyph = GalleryGlyph.Archive)
