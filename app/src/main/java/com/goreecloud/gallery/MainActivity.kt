@@ -48,8 +48,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onSizeChanged
@@ -123,6 +128,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     val prefs = remember { activity.getSharedPreferences("gallery-local", 0) }
     var favorites by remember { mutableStateOf(prefs.getStringSet("favorites", emptySet())!!.toSet()) }
     var hidden by remember { mutableStateOf(prefs.getStringSet("hiddenMedia", emptySet())!!.toSet()) }
+    var archived by remember { mutableStateOf(prefs.getStringSet("archivedMedia", emptySet())!!.toSet()) }
     var tab by remember { mutableStateOf("Photos") }
     var filter by remember { mutableStateOf(MediaFilter.All) }
     var query by remember { mutableStateOf("") }
@@ -135,6 +141,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     var duplicateError by remember { mutableStateOf(false) }
     var slideSeconds by remember { mutableIntStateOf(5) }
     var selection by remember { mutableStateOf(emptySet<String>()) }
+    var selectionMode by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var loadedItems by remember { mutableStateOf(emptyList<MediaEntry>()) }
@@ -168,7 +175,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     var density by remember { mutableStateOf(GridDensity.entries.firstOrNull { it.name == prefs.getString("density", "") } ?: GridDensity.Standard) }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
     val trash = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
-        if (it.resultCode == Activity.RESULT_OK) { opened = null; selection = emptySet(); refresh() }
+        if (it.resultCode == Activity.RESULT_OK) { opened = null; selection = emptySet(); selectionMode = false; refresh() }
     }
     val albumTrash = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
         if (it.resultCode == Activity.RESULT_OK) {
@@ -187,7 +194,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     // Never render or share the previous permission snapshot while a resume/reselection is revalidated.
     val ready = loadedRevision == revision && loadedAccess == (photos to videos)
     val allItems = if (ready) loadedItems else emptyList()
-    val items = remember(allItems, hidden, tab) { scopedGalleryMedia(allItems, hidden, tab == "Hidden media") }
+    val items = remember(allItems, hidden, archived, tab) { scopedCollection(allItems, hidden, archived, libraryScope(tab)) }
     LaunchedEffect(revision, photos, videos) {
         loading = true
         error = null
@@ -196,9 +203,9 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             loadedItems = fresh
             loadedAccess = photos to videos
             loadedRevision = revision
-            val allowedUris = scopedGalleryMedia(fresh, hidden, tab == "Hidden media").map { it.uri }.toSet()
+            val allowedUris = scopedCollection(fresh, hidden, archived, libraryScope(tab)).map { it.uri }.toSet()
             pendingShare = pendingShare?.takeIf { it.isNotEmpty() && allowedUris.containsAll(it) }
-            selection = selection.intersect(allowedUris)
+            if (!allowedUris.containsAll(selection)) { selection = emptySet(); selectionMode = false }
             if (copyTargets?.all { it in allowedUris } == false) copyTargets = null
             if (opened !in allowedUris) opened = null
             if (editorUri !in allowedUris) editorUri = null
@@ -226,6 +233,11 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         } catch (_: Exception) { error = "Could not request restoration. No permanent deletion was attempted." }
     }
     fun canActOnMedia(): Boolean = ready && foreground && !loading && !copyBusy && !albumTrashBusy
+    fun selectItem(uri: String) {
+        if (!canActOnMedia()) return
+        if (uri !in selection && selection.size >= ALBUM_TRASH_LIMIT) { error = "Select up to 2000 items at a time."; return }
+        selection = toggleSelection(selection, uri)
+    }
     fun setFavorites(uris: Set<String>, marked: Boolean) {
         if (!canActOnMedia() || exactMediaSelection(items, uris) == null) {
             error = "Selection or access changed. Select the media again."
@@ -243,6 +255,21 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         hidden = updatedMediaMarks(hidden, uris, marked)
         prefs.edit { putStringSet("hiddenMedia", hidden) }
         selection = selection - uris
+        if (opened in uris) { opened = null; slideshow = false }
+        if (editorUri in uris) editorUri = null
+        if (pendingShare?.any { it in uris } == true) pendingShare = null
+        if (copyTargets?.any { it in uris } == true) copyTargets = null
+        contextUri = null; contextDetailsUri = null
+    }
+    fun setArchived(uris: Set<String>, marked: Boolean) {
+        if (!canActOnMedia() || exactMediaSelection(items, uris) == null || uris.any { it in hidden }) {
+            error = "Selection or access changed. Select visible media again."
+            return
+        }
+        archived = updatedMediaMarks(archived, uris, marked)
+        prefs.edit { putStringSet("archivedMedia", archived) }
+        selection = selection - uris
+        if (selection.isEmpty()) selectionMode = false
         if (opened in uris) { opened = null; slideshow = false }
         if (editorUri in uris) editorUri = null
         if (pendingShare?.any { it in uris } == true) pendingShare = null
@@ -278,7 +305,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             trash.launch(IntentSenderRequest.Builder(pending.intentSender).build())
         } catch (_: Exception) { error = "Could not request trash. No deletion was attempted." }
     }
-    LaunchedEffect(duplicatesOpen, ready, foreground, revision, hidden, tab) {
+    LaunchedEffect(duplicatesOpen, ready, foreground, revision, hidden, archived, tab) {
         duplicateResult = null
         duplicateError = false
         duplicateScanning = false
@@ -289,7 +316,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         }
         duplicateScanning = true
         try {
-            duplicateResult = withContext(Dispatchers.IO) { scanDuplicates(activity.contentResolver, scopedGalleryMedia(allItems, hidden, false)) }
+            duplicateResult = withContext(Dispatchers.IO) { scanDuplicates(activity.contentResolver, scopedCollection(allItems, hidden, archived, LibraryScope.Visible)) }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { duplicateError = true }
         finally { duplicateScanning = false }
@@ -327,7 +354,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     }
     val current = remember(items, opened) { items.firstOrNull { it.uri == opened } }
     val albumTrashContext by rememberUpdatedState(Triple(revision, foreground, tab))
-    val latestHidden by rememberUpdatedState(hidden)
+    val latestHidden by rememberUpdatedState(hidden + archived)
     val albumTrashAvailable = Build.VERSION.SDK_INT >= 30 && fullLibraryAccess() &&
         ready && foreground && !loading && error == null && !copyBusy && !albumTrashBusy
     fun requestAlbumTrash(key: String) {
@@ -340,8 +367,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             error = "This album is empty or exceeds the 2000-item request limit. Select smaller groups of media."
             return
         }
-        if (albumContainsHidden(plan, hidden)) {
-            error = "This album contains hidden media. Unhide those items before deleting the whole album."
+        if (albumContainsHidden(plan, hidden + archived)) {
+            error = "This album contains hidden or archived media. Restore those items to the visible library before deleting the whole album."
             return
         }
         albumTrashPlan = plan
@@ -477,16 +504,16 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     }
     fun navigate(name: String) {
         trashRevision = -1; tab = name; album = null; filter = MediaFilter.All
-        query = ""; searchOpen = false; selection = emptySet(); libraryMenu = false; albumTrashPlan = null
+        query = ""; searchOpen = false; selection = emptySet(); selectionMode = false; libraryMenu = false; albumTrashPlan = null
         opened = null; editorUri = null; pendingShare = null; copyTargets = null; contextUri = null; contextDetailsUri = null; batchHideTargets = null
     }
     fun back() {
         when {
             current != null -> { slideshow = false; opened = null }
-            selection.isNotEmpty() -> selection = emptySet()
+            selectionMode -> { selection = emptySet(); selectionMode = false; selectionMenu = false }
             searchOpen -> { searchOpen = false; query = "" }
             album != null -> album = null
-            tab == "Hidden media" || tab == "Trash" || tab == "Library storage" -> navigate("Settings")
+            tab == "Hidden media" || tab == "Archive" || tab == "Trash" || tab == "Library storage" -> navigate("Settings")
             tab == "Settings" -> navigate("Photos")
         }
     }
@@ -553,7 +580,9 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                 onDismiss = { contextUri = null },
                 onFavorite = { contextUri = null; favorite(entry.uri) },
                 onHide = { setHidden(setOf(entry.uri), !isHidden) },
-                onSelect = { contextUri = null; selection = setOf(entry.uri) },
+                onSelect = { contextUri = null; selectionMode = true; selection = setOf(entry.uri) },
+                archiveLabel = if (entry.uri in archived) "Unarchive" else "Archive",
+                onArchive = if (!isHidden) ({ setArchived(setOf(entry.uri), entry.uri !in archived) }) else null,
                 onDetails = { contextUri = null; contextDetailsUri = entry.uri },
                 onShare = { contextUri = null; pendingShare = setOf(entry.uri) },
                 onEdit = if (!entry.video && Build.VERSION.SDK_INT >= 29) ({ contextUri = null; editorUri = entry.uri }) else null,
@@ -583,8 +612,9 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         }
     }
     val viewerActive = current != null
-    val canSearch = !viewerActive && selection.isEmpty() && tab != "Trash" && tab != "Settings" && tab != "Library storage" && (photos || videos)
-    val canBack = viewerActive || selection.isNotEmpty() || album != null || searchOpen || tab == "Trash" || tab == "Hidden media" || tab == "Library storage"
+    val canSearch = !viewerActive && !selectionMode && tab != "Trash" && tab != "Settings" && tab != "Library storage" && (photos || videos)
+    val canSelect = canActOnMedia() && !viewerActive && visible.isNotEmpty() && (tab in listOf("Photos", "Favorites", "Hidden media", "Archive") || (tab == "Albums" && album != null))
+    val canBack = viewerActive || selectionMode || album != null || searchOpen || tab == "Trash" || tab == "Hidden media" || tab == "Archive" || tab == "Library storage"
     BackHandler(canBack || tab == "Settings") { back() }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -609,7 +639,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                     if (canBack) GalleryIconButton(GalleryGlyph.Back, "Back", onClick = ::back)
                     Column(Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 2.dp)) {
                         Text(when {
-                            selection.isNotEmpty() -> "${selection.size} selected"
+                            selectionMode -> "${selection.size} selected"
                             current != null -> current.name
                             albumTitle != null -> albumTitle
                             else -> tab
@@ -619,9 +649,13 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
                     }
-                    if (selection.isNotEmpty()) {
+                    if (selectionMode) {
+                        TextButton(enabled = canSelect && visible.size <= ALBUM_TRASH_LIMIT, onClick = {
+                            val targets = visible.map { it.uri }.toSet()
+                            selection = if (selection == targets) emptySet() else targets
+                        }) { Text(if (selection.isNotEmpty() && visible.all { it.uri in selection }) "Deselect all" else "Select all") }
                         Box {
-                            GalleryIconButton(GalleryGlyph.More, "Selection actions", enabled = canActOnMedia(), onClick = { selectionMenu = true })
+                            GalleryIconButton(GalleryGlyph.More, "Selection actions", enabled = canActOnMedia() && selection.isNotEmpty(), onClick = { selectionMenu = true })
                             DropdownMenu(expanded = selectionMenu, onDismissRequest = { selectionMenu = false }) {
                                 val allFavorite = selection.all { it in favorites }
                                 DropdownMenuItem(text = { Text(if (allFavorite) "Remove from favorites" else "Add to favorites") },
@@ -631,6 +665,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                                 DropdownMenuItem(text = { Text(if (tab == "Hidden media") "Unhide in Gallery" else "Hide in Gallery") },
                                     leadingIcon = { GalleryIcon(if (tab == "Hidden media") GalleryGlyph.Show else GalleryGlyph.Hide) },
                                     onClick = { selectionMenu = false; batchHideTargets = selection.toSet() })
+                                if (tab != "Hidden media") DropdownMenuItem(text = { Text(if (tab == "Archive") "Unarchive" else "Archive") },
+                                    leadingIcon = { GalleryIcon(GalleryGlyph.Archive) }, onClick = { selectionMenu = false; setArchived(selection, tab != "Archive") })
                                 HorizontalDivider()
                                 DropdownMenuItem(text = { Text("Share originals") }, onClick = { selectionMenu = false; pendingShare = selection })
                                 if (Build.VERSION.SDK_INT >= 29) DropdownMenuItem(text = { Text("Copy to album") }, onClick = {
@@ -642,6 +678,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                             }
                         }
                     } else if (!viewerActive) {
+                        if (canSelect) TextButton(onClick = { selectionMode = true; selection = emptySet() }) { Text("Select") }
                         if (canSearch) GalleryIconButton(GalleryGlyph.Search, "Search", onClick = { searchOpen = true })
                         Box {
                             GalleryIconButton(GalleryGlyph.More, "Library actions", onClick = { libraryMenu = true })
@@ -684,7 +721,21 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             }
         },
         bottomBar = {
-            if (!viewerActive && selection.isEmpty() && !searchOpen && album == null && tab in galleryDestinations) {
+            if (selectionMode && !viewerActive) {
+                val enabled = canActOnMedia() && selection.isNotEmpty()
+                val allFavorite = selection.isNotEmpty() && selection.all { it in favorites }
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    Column {
+                        HorizontalDivider()
+                        Row(Modifier.fillMaxWidth().navigationBarsPadding(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            GalleryAction(GalleryGlyph.Favorite, if (allFavorite) "Unfavorite" else "Favorite", enabled, allFavorite) { setFavorites(selection, !allFavorite) }
+                            if (tab != "Hidden media") GalleryAction(GalleryGlyph.Archive, if (tab == "Archive") "Unarchive" else "Archive", enabled) { setArchived(selection, tab != "Archive") }
+                            GalleryAction(GalleryGlyph.Trash, "Delete", enabled && Build.VERSION.SDK_INT >= 30) { moveToTrash(selection) }
+                            GalleryAction(GalleryGlyph.More, "More", enabled) { selectionMenu = true }
+                        }
+                    }
+                }
+            } else if (!viewerActive && !searchOpen && album == null && tab in galleryDestinations) {
                 GalleryNavigation(tab, onNavigate = ::navigate)
             }
         }
@@ -703,15 +754,16 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                 }
             }
             if (current != null) {
-                key(current.uri) { Viewer(current, foreground, Modifier.weight(1f)) }
                 val index = visible.indexOfFirst { it.uri == current.uri }
+                val previous: (() -> Unit)? = if (index > 0) ({ slideshow = false; opened = visible[index - 1].uri }) else null
+                val next: (() -> Unit)? = if (index >= 0 && index < visible.lastIndex) ({ slideshow = false; opened = visible[index + 1].uri }) else null
+                key(current.uri) { Viewer(current, foreground, Modifier.weight(1f), previous, next) }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween) {
-                    GalleryIconButton(GalleryGlyph.Back, "Previous media", enabled = index > 0, onClick = { slideshow = false; opened = visible[index - 1].uri })
+                    horizontalArrangement = if (current.video) Arrangement.SpaceBetween else Arrangement.Center) {
+                    if (current.video) GalleryIconButton(GalleryGlyph.Back, "Previous media", enabled = previous != null, onClick = { previous?.invoke() })
                     Text(if (index >= 0) "${index + 1} / ${visible.size}" else "", style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    GalleryIconButton(GalleryGlyph.Next, "Next media", enabled = index >= 0 && index < visible.lastIndex,
-                        onClick = { slideshow = false; opened = visible[index + 1].uri })
+                    if (current.video) GalleryIconButton(GalleryGlyph.Next, "Next media", enabled = next != null, onClick = { next?.invoke() })
                 }
                 // Keep the viewing canvas primary; secondary commands live in an explicit menu.
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
@@ -732,6 +784,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                                     leadingIcon = { GalleryIcon(if (current.uri in hidden) GalleryGlyph.Show else GalleryGlyph.Hide) }, onClick = {
                                         viewerMenu = false; slideshow = false; batchHideTargets = setOf(current.uri)
                                     })
+                                if (current.uri !in hidden) DropdownMenuItem(text = { Text(if (current.uri in archived) "Unarchive" else "Archive") },
+                                    leadingIcon = { GalleryIcon(GalleryGlyph.Archive) }, onClick = { viewerMenu = false; setArchived(setOf(current.uri), current.uri !in archived) })
                                 DropdownMenuItem(text = { Text("Media details") }, onClick = {
                                     viewerMenu = false; slideshow = false; viewerDetails = true
                                 })
@@ -789,6 +843,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                     GallerySettingRow(GalleryGlyph.Spacing, "Photo spacing", photoSpacing.label, onClick = { appearanceChoice = "Photo spacing" })
                     HorizontalDivider()
                     GallerySettingRow(GalleryGlyph.Sort, "Timeline order", timelineOrder.label, onClick = { appearanceChoice = "Timeline order" })
+                    HorizontalDivider()
+                    GallerySettingRow(GalleryGlyph.Archive, "Archive", "Archived media, stored locally", onClick = { navigate("Archive") })
                     HorizontalDivider()
                     GallerySettingRow(GalleryGlyph.Hide, "Hidden media", "Hidden in Gallery only — not encrypted", onClick = { navigate("Hidden media") })
                     HorizontalDivider()
@@ -866,7 +922,9 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                     }
                 } else {
                     if (visible.isEmpty() && !loading && ready) {
-                        if (tab == "Hidden media" && query.isBlank()) {
+                        if (tab == "Archive" && query.isBlank()) {
+                            GalleryEmpty("No archived media", "Select items and choose Archive to keep them out of the main library.", Modifier.weight(1f), glyph = GalleryGlyph.Archive)
+                        } else if (tab == "Hidden media" && query.isBlank()) {
                             GalleryEmpty("No accessible hidden media", "Long-press an item and choose Hide in Gallery.", Modifier.weight(1f), glyph = GalleryGlyph.Hide)
                         } else if (tab == "Favorites" && query.isBlank()) {
                             GalleryEmpty("No favorites yet", "Open a photo and tap the star to keep it here.",
@@ -891,16 +949,16 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                             Box(Modifier.aspectRatio(1f)
                                 .clip(RoundedCornerShape((if (tab == "Photos") photoCorners.radiusDp else 0).dp))
                                 .semantics { selected = entry.uri in selection }
-                                .combinedClickable(onClick = { if (selection.isEmpty()) opened = entry.uri else selection = if (entry.uri in selection) selection - entry.uri else selection + entry.uri },
+                                .combinedClickable(onClick = { if (!selectionMode) opened = entry.uri else selectItem(entry.uri) },
                                     onLongClickLabel = "Media actions", onLongClick = {
                                         if (foreground && ready && !copyBusy && !albumTrashBusy) {
-                                            if (selection.isEmpty()) contextUri = entry.uri else selection = selection + entry.uri
+                                            if (!selectionMode) contextUri = entry.uri else selectItem(entry.uri)
                                         }
                                     })) {
                                 Thumbnail(entry, Modifier.fillMaxSize(), foreground)
                                 if (entry.video) Surface(Modifier.align(Alignment.BottomEnd).padding(4.dp), shape = RoundedCornerShape(6.dp)) { Text("Video", Modifier.padding(4.dp), style = MaterialTheme.typography.labelSmall) }
-                                if (entry.uri in favorites || entry.uri in selection) Surface(Modifier.align(Alignment.TopEnd).padding(4.dp), shape = RoundedCornerShape(8.dp)) {
-                                    if (entry.uri in selection) Text("✓", Modifier.padding(5.dp))
+                                if (selectionMode || entry.uri in favorites) Surface(Modifier.align(Alignment.TopEnd).padding(4.dp), shape = RoundedCornerShape(8.dp)) {
+                                    if (selectionMode) Checkbox(checked = entry.uri in selection, onCheckedChange = null, modifier = Modifier.padding(4.dp).size(20.dp))
                                     else Icon(androidx.compose.ui.res.painterResource(R.drawable.gallery_nav_favorites_selected),
                                         contentDescription = "Favorite", modifier = Modifier.padding(5.dp).size(16.dp))
                                 }
@@ -940,7 +998,7 @@ internal fun Thumbnail(entry: MediaEntry, modifier: Modifier, active: Boolean = 
 }
 
 @Composable
-private fun Viewer(entry: MediaEntry, foreground: Boolean, modifier: Modifier) {
+private fun Viewer(entry: MediaEntry, foreground: Boolean, modifier: Modifier, previous: (() -> Unit)?, next: (() -> Unit)?) {
     val context = LocalContext.current
     if (entry.video) {
         LocalVideoPlayer(entry, foreground, modifier)
@@ -962,17 +1020,50 @@ private fun Viewer(entry: MediaEntry, foreground: Boolean, modifier: Modifier) {
         var scale by remember(entry.uri) { mutableFloatStateOf(1f) }
         var offset by remember(entry.uri) { mutableStateOf(Offset.Zero) }
         var viewport by remember { mutableStateOf(IntSize.Zero) }
-        val transforms = rememberTransformableState { zoom, pan, _ ->
-            scale = (scale * zoom).coerceIn(1f, 4f)
-            val maxX = viewport.width * (scale - 1) / 2f
-            val maxY = viewport.height * (scale - 1) / 2f
-            offset = Offset((offset.x + pan.x).coerceIn(-maxX, maxX), (offset.y + pan.y).coerceIn(-maxY, maxY))
+        val previousAction by rememberUpdatedState(previous)
+        val nextAction by rememberUpdatedState(next)
+        val gesture = Modifier.pointerInput(entry.uri, foreground) {
+            if (!foreground) return@pointerInput
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val startedZoomed = scale > 1.001f
+                var multiple = false
+                var dx = 0f
+                var dy = 0f
+                var canceled = down.isConsumed
+                do {
+                    val event = awaitPointerEvent()
+                    if (event.changes.any { it.isConsumed }) canceled = true
+                    if (event.changes.count { it.pressed } > 1) multiple = true
+                    if (!canceled) {
+                        val pan = event.calculatePan()
+                        if (multiple || startedZoomed || scale > 1.001f) {
+                            scale = (scale * event.calculateZoom()).coerceIn(1f, 4f)
+                            val maxX = viewport.width * (scale - 1) / 2f
+                            val maxY = viewport.height * (scale - 1) / 2f
+                            offset = Offset((offset.x + pan.x).coerceIn(-maxX, maxX), (offset.y + pan.y).coerceIn(-maxY, maxY))
+                            event.changes.filter { it.pressed }.forEach { it.consume() }
+                        } else {
+                            dx += pan.x; dy += pan.y
+                            if (kotlin.math.abs(dx) > viewConfiguration.touchSlop) event.changes.filter { it.pressed }.forEach { it.consume() }
+                        }
+                    }
+                } while (event.changes.any { it.pressed })
+                if (!canceled) when (swipeDirection(dx, dy, 72.dp.toPx(), startedZoomed, multiple)) {
+                    -1 -> previousAction?.invoke()
+                    1 -> nextAction?.invoke()
+                }
+            }
         }
         Column(modifier.fillMaxWidth()) {
             GoreeCloudExpressiveTheme(darkTheme = true) {
                 Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(0.dp))
                     .background(MaterialTheme.colorScheme.background)
-                    .onSizeChanged { viewport = it }.transformable(transforms), contentAlignment = Alignment.Center) {
+                    .onSizeChanged { viewport = it }.then(gesture).semantics {
+                        customActions = listOfNotNull(
+                            previous?.let { action -> CustomAccessibilityAction("Previous media") { action(); true } },
+                            next?.let { action -> CustomAccessibilityAction("Next media") { action(); true } })
+                    }, contentAlignment = Alignment.Center) {
                     bitmap?.let { Image(it.asImageBitmap(), entry.name,
                         Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
                         contentScale = ContentScale.Fit) } ?: Text("Preview unavailable or loading", color = MaterialTheme.colorScheme.onBackground)
