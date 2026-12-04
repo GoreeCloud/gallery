@@ -6,7 +6,8 @@ Native Android source only (min SDK 26, target 35). API-specific behavior is qua
 | --- | --- | --- |
 | Library | Date timeline, volume/path-aware albums, favorites, filename/album search, photo/video filtering, three densities | Android selected-media access; revalidation on resume; large-library profiling pending |
 | Viewer | Bounded thumbnails/photo preview, pinch and accessible zoom, local video play/pause/seek, details | Video thumbnails Android 10+; runtime acceptance pending |
-| Media engine | Two concurrent thumbnail operations, cancel queued and provider requests, clear background photo previews | 0.1.13-dev candidate; legacy/native decoder cancellation best effort; CI and profiling pending |
+| Media engine | Two concurrent thumbnail operations, cancel queued and provider requests, clear background photo previews | 0.1.13-dev merged; hosted and main CI passed; legacy/native decoder cancellation best effort; profiling pending |
+| Visual correction | Flat four-route shell, compact icon actions, media-first timeline/album covers, full-screen editor with grouped tools | 0.1.14-dev candidate; founder rejected previous installed UI; visual acceptance failed until re-review |
 | Viewer refinement | Compact primary actions, contextual menu and scrollable media details; missing metadata accurately labeled | 0.1.11-dev merged after hosted CI; visual/device acceptance pending |
 | Slideshow | Photo-only, 3/5/10-second intervals; foreground and permission lifecycle controls | Device acceptance pending |
 | Organization | Multi-select, original sharing with disclosure, SHA-256 checked copy-first album creation | Android 10+ copies, max 20; accessible source stream only; no arbitrary moves |

@@ -50,8 +50,11 @@ Media details move into an explicit scrollable dialog. Share and Edit remain imm
 ### Reliability and privacy (0.1.12-dev)
 A slider returned to its initial value restores the exact prior undo/redo history, even at the 50-step limit or after undo. A continued gesture across its starting value remains a single undo slot. Legacy Android full backup is explicitly disabled alongside existing Android 12+ data extraction exclusions. Replace lint-reported equivalent URI, preference and bitmap calls with existing AndroidX KTX helpers; no added dependencies or permissions. Exact PR #13 hosted CI passed (47376861157); physical acceptance pending.
 
-### Media decoding bounds (0.1.13-dev candidate)
+### Media decoding bounds (0.1.13-dev)
 Limit simultaneous thumbnail provider work to two requests, cancel queued requests and signal Android thumbnail/query providers when a request is canceled. Background main thumbnails and photo previews are cleared; changed media entries cannot reuse a previous bitmap. No global or persistent thumbnail cache or new permissions. Legacy bitmap decoding and ImageDecoder may finish an in-flight decode after cancellation; its result is not published to a canceled request. Provider responsiveness and large-library memory/performance remain subject to device profiling.
+
+### Visual correction candidate (0.1.14-dev)
+Founder rejected the installed 0.1.12-dev appearance on December 4, 2026. Replace the floating five-route shell and Unicode glyphs with a compact four-destination flat bar, original functional line icons, contextual search/filter menus, dense media-first timeline, unboxed cover grid, permission empty state and flat settings. Move the editor into a full-screen preview workspace with Adjust/Crop/Filters and explicit export disclosure. Use the existing pinned GC UI palette and typography; no new permissions or dependencies. This is a source correction candidate, not approved VFS reference or rendered acceptance. See docs/VISUAL-CORRECTION.md.
 
 ## Development records
 - [Changelogs](docs/CHANGELOGS.md)
