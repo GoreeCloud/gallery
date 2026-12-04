@@ -31,7 +31,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-internal enum class GalleryGlyph { Photos, Favorite, More, Back, Next, Search, Close, Grid, Share, Edit, Shield, Settings, Play, Duplicates, ClearFavorite, Adjust, Crop, Filters, Chevron, Trash, Hide, Show, Info, Select, Copy, Spacing, Sort }
+internal enum class GalleryGlyph { Photos, Favorite, More, Back, Next, Search, Close, Grid, Share, Edit, Shield, Settings, Play, Duplicates, ClearFavorite, Adjust, Crop, Filters, Chevron, Trash, Hide, Show, Info, Select, Copy, Spacing, Sort, Storage, Archive }
 
 internal fun galleryDayLabel(day: LocalDate?, today: LocalDate = LocalDate.now()): String = when (day) {
     null -> "Unknown date"
@@ -69,6 +69,8 @@ internal fun GalleryIcon(glyph: GalleryGlyph, modifier: Modifier = Modifier, tin
         GalleryGlyph.Copy -> R.drawable.gallery_glyph_duplicates
         GalleryGlyph.Spacing -> R.drawable.gallery_glyph_spacing
         GalleryGlyph.Sort -> R.drawable.gallery_glyph_sort
+        GalleryGlyph.Storage -> R.drawable.gallery_glyph_storage
+        GalleryGlyph.Archive -> R.drawable.gallery_glyph_archive
         else -> null
     }
     if (resource != null) {
@@ -201,7 +203,7 @@ internal fun GalleryEditorModes(active: String, enabled: Boolean, onSelect: (Str
 internal fun MediaContextSheet(entry: MediaEntry, favorite: Boolean, hidden: Boolean,
     onDismiss: () -> Unit, onFavorite: () -> Unit, onHide: () -> Unit,
     onSelect: () -> Unit, onDetails: () -> Unit, onShare: () -> Unit,
-    onEdit: (() -> Unit)?, onCopy: (() -> Unit)?, onTrash: (() -> Unit)?) {
+    onEdit: (() -> Unit)?, onCopy: (() -> Unit)?, onTrash: (() -> Unit)?, archiveLabel: String, onArchive: (() -> Unit)?) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth()
@@ -222,6 +224,7 @@ internal fun MediaContextSheet(entry: MediaEntry, favorite: Boolean, hidden: Boo
             MediaContextRow(if (hidden) GalleryGlyph.Show else GalleryGlyph.Hide,
                 if (hidden) "Unhide in Gallery" else "Hide in Gallery", onHide,
                 subtitle = "Does not encrypt or move the file")
+            onArchive?.let { MediaContextRow(GalleryGlyph.Archive, archiveLabel, it) }
             MediaContextRow(GalleryGlyph.Share, "Share original", onShare)
             onEdit?.let { MediaContextRow(GalleryGlyph.Edit, "Edit photo", it) }
             onCopy?.let { MediaContextRow(GalleryGlyph.Copy, "Copy to album", it) }

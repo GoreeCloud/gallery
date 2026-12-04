@@ -41,3 +41,33 @@ internal fun scopedGalleryMedia(items: List<MediaEntry>, hidden: Set<String>, hi
     items.filter { (it.uri in hidden) == hiddenOnly }
 internal fun albumContainsHidden(plan: AlbumTrashPlan, hidden: Set<String>): Boolean =
     plan.entries.any { it.uri in hidden }
+
+/** Refuse an incomplete or ambiguous selection, rather than silently acting on a subset. */
+internal fun exactMediaSelection(items: List<MediaEntry>, uris: Set<String>, limit: Int = ALBUM_TRASH_LIMIT): List<MediaEntry>? {
+    if (uris.isEmpty() || uris.size > limit) return null
+    val selected = items.filter { it.uri in uris }
+    if (selected.size != uris.size || selected.map { it.uri }.toSet() != uris) return null
+    return selected
+}
+internal fun updatedMediaMarks(existing: Set<String>, targets: Set<String>, marked: Boolean): Set<String> =
+    if (marked) existing + targets else existing - targets
+
+internal enum class LibraryScope { Visible, Hidden, Archive }
+internal fun scopedCollection(items: List<MediaEntry>, hidden: Set<String>, archived: Set<String>, scope: LibraryScope): List<MediaEntry> =
+    items.filter { entry -> when (scope) {
+        LibraryScope.Hidden -> entry.uri in hidden
+        LibraryScope.Archive -> entry.uri in archived && entry.uri !in hidden
+        LibraryScope.Visible -> entry.uri !in hidden && entry.uri !in archived
+    } }
+internal fun libraryScope(tab: String): LibraryScope = when (tab) {
+    "Hidden media" -> LibraryScope.Hidden
+    "Archive" -> LibraryScope.Archive
+    else -> LibraryScope.Visible
+}
+internal fun toggleSelection(existing: Set<String>, uri: String, limit: Int = ALBUM_TRASH_LIMIT): Set<String> =
+    when { uri in existing -> existing - uri; existing.size >= limit -> existing; else -> existing + uri }
+
+internal fun swipeDirection(dx: Float, dy: Float, threshold: Float, startedZoomed: Boolean, multiplePointers: Boolean): Int =
+    if (startedZoomed || multiplePointers || !dx.isFinite() || !dy.isFinite() || threshold <= 0 ||
+        kotlin.math.abs(dx) < threshold || kotlin.math.abs(dx) < 1.4f * kotlin.math.abs(dy)) 0
+    else if (dx < 0) 1 else -1
