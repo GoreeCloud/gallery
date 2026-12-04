@@ -466,6 +466,7 @@ def main(apk):
     require(inventory("images") == sorted((*NAMES,extra)) and inventory("video") == [], "Unexpected recovery inventory")
     for name, expected in hashes.items():
         require(adb("shell","sha256sum",FOLDER+"/"+name).split()[0] == expected, "Unexpected fixture bytes")
+    back()
     tap("Photos")
     locate(NAMES[0]); locate(NAMES[1]); locate(extra)
     providers = {"com.android.providers.media.module", "com.google.android.providers.media.module",
@@ -517,6 +518,7 @@ def main(apk):
     tap("Restore")
     consent("restore", click=True)
     locate("No accessible trashed media.")
+    back()
     tap("Photos")
     locate(NAMES[0]); locate(NAMES[1]); locate(extra)
     wait_for(lambda: inventory("images") == sorted((*NAMES,extra)), "restored original inventory", 60)
