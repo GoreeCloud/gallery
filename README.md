@@ -35,8 +35,11 @@ Freeform crop provides independently adjustable percentage trims on all four edg
 ### Edit history and local filters
 Undo and redo retain up to 50 preceding edit snapshots in memory for the current editor session. Slider gestures are coalesced; a new edit after undo discards the redo branch. Reset is undoable. Natural, Vivid, Soft, Monochrome, Warm, Cool and Fade presets set tone adjustments without changing crop or orientation. Warmth is independently adjustable. No bitmap history or edit-state persistence; saved output is still an explicit new JPEG copy. Device acceptance remains pending.
 
-### Original comparison (0.1.8-dev candidate)
-View original toggles to a bounded, unedited preview without changing edit history. Editing and save-copy are paused until Return to edits; the original is never written. Returning a continuous slider to its starting value removes the redundant undo step. The preview is not a full-resolution comparison. Hosted and device acceptance for this candidate remain pending until verified.
+### Original comparison (0.1.8-dev)
+View original toggles to a bounded, unedited preview without changing edit history. Editing and save-copy are paused until Return to edits; the original is never written. Returning a continuous slider to its starting value removes the redundant undo step. The preview is not a full-resolution comparison. Exact PR #9 hosted build/test/lint passed ([run 47372531720](https://github.com/GoreeCloud/gallery/actions/runs/47372531720)); device acceptance remains pending.
+
+### Content-first browsing (0.1.9-dev candidate)
+Albums and recoverable trash use flat, lazy thumbnail rows without card wrappers. Grid density is a compact menu beside the item count; the photo grid remains media-first. Album covers use deterministic URI tie ordering, and Back closes the active viewer or selection before leaving its album. Hosted and actual-device visual/accessibility acceptance remain pending for this candidate.
 
 ## Development records
 - [Changelogs](docs/CHANGELOGS.md)

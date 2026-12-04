@@ -35,6 +35,12 @@ class TimelineTest {
         assertEquals(1, sampleSizeFor(200,100,320))
         assertEquals(1, sampleSizeFor(0,100,320))
     }
+    @Test fun albumCoverIsStableAcrossProviderOrder() {
+        val a = photo("1", "2026-12-01T00:00:00Z")
+        val b = photo("2", "2026-12-01T00:00:00Z")
+        assertEquals(a, groupAlbums(listOf(b,a)).single().entries.first())
+        assertEquals(groupAlbums(listOf(a,b)), groupAlbums(listOf(b,a)))
+    }
     @Test fun stableTieOrdering() {
         val a = photo("1", "2026-12-01T00:00:00Z")
         val b = photo("2", "2026-12-01T00:00:00Z")
