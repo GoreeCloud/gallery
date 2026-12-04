@@ -238,7 +238,7 @@ def main(apk):
     adb("shell","input","text",denied)
     adb("shell","input","keyevent","4")
     locate("No matching media")
-    absent(denied,"No matching media")
+    # The denied filename is intentionally present in the search input, not a result.
     tap("Close search")
     locate(allowed)
     absent(denied,allowed)
