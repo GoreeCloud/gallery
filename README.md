@@ -11,6 +11,9 @@ Native Android, local-first photo and video gallery. Original MIT-licensed devel
 - No internet permission, account, telemetry or automatic upload; favorites stay in local preferences. Shared originals may contain EXIF location data.
 - Jetpack Compose and the pinned MIT GoreeCloud UI theme; see gc-ui-compose/UPSTREAM.md.
 
+## Navigation glyphs (development candidate)
+The Gallery navigation uses purpose-matched local GC UI VectorDrawable assets for Photos, Albums, Favorites, Trash and Privacy. Text placeholder symbols are removed; route labels remain accessible. See [source and asset hashes](docs/gallery-navigation-glyph-provenance.json). These assets are MIT-licensed interface glyphs from an unreleased GC UI candidate, not launcher branding or a Stable UI upgrade. Independent visual and native-device acceptance remain required.
+
 ## Build
 Android SDK 37.1, JDK 21, Gradle 9.4.1 (verify availability). Run:
     gradle :app:testDebugUnitTest :app:assembleDebug :app:lintDebug

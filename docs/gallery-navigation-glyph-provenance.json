@@ -1,0 +1,39 @@
+{
+  "sourceRepository": "GoreeCloud/gc-ui",
+  "sourceCommit": "28c028f0b7a8fafb3e24841b30bb81af677ed8c0",
+  "sourceStatus": "unreleased reviewed development candidate PR 203",
+  "license": "MIT",
+  "generator": "scripts/export-native-glyphs.py",
+  "assets": [
+    {
+      "destination": "Photos",
+      "glyph": "photo",
+      "file": "app/src/main/res/drawable/gc_photo.xml",
+      "sha256": "2ea1ab6b050917425c923ef5685cfe1935ef123d333921fa76882dc5c83f3b36"
+    },
+    {
+      "destination": "Albums",
+      "glyph": "albums",
+      "file": "app/src/main/res/drawable/gc_albums.xml",
+      "sha256": "897ed6afe77d351e17da0c7896b55b7611f803b01c27c6614b4a680ec169a3db"
+    },
+    {
+      "destination": "Favorites",
+      "glyph": "favorite",
+      "file": "app/src/main/res/drawable/gc_favorite.xml",
+      "sha256": "070e1642db4170b6cac4905274dbf712a7da7c83743c9af52341b2165d7ce399"
+    },
+    {
+      "destination": "Trash",
+      "glyph": "trash",
+      "file": "app/src/main/res/drawable/gc_trash.xml",
+      "sha256": "f637bf0a77cb7faf0ec5edbcc085faa487397a6c76a050bcebfb8c67acd1ff22"
+    },
+    {
+      "destination": "Privacy",
+      "glyph": "shield",
+      "file": "app/src/main/res/drawable/gc_shield.xml",
+      "sha256": "81edbd2bb9ff218359dacb9ddb010c949cc0ce9fcc95ecae2c3c0d2ab074d14d"
+    }
+  ]
+}

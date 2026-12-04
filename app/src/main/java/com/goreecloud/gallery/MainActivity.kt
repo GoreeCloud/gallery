@@ -371,7 +371,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             if (current == null) GoreeFloatingNavigationBar(
                 destinations = (listOf("Photos", "Albums", "Favorites") + (if (Build.VERSION.SDK_INT >= 30) listOf("Trash") else emptyList()) + "Privacy").map { name ->
                     GoreeDestination(name, name) {
-                        Text(when (name) { "Photos" -> "▧"; "Albums" -> "▤"; "Favorites" -> "♡"; "Trash" -> "▱"; else -> "◈" }, style = MaterialTheme.typography.titleLarge)
+                        Icon(painter = androidx.compose.ui.res.painterResource(galleryDestinationIcon(name)),
+                            contentDescription = null, modifier = Modifier.size(24.dp))
                     }
                 }, selectedId = tab,
                 onDestinationSelected = { name -> trashRevision = -1; tab = name; album = null; filter = MediaFilter.All; query = ""; selection = emptySet() })
