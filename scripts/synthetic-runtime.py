@@ -147,13 +147,34 @@ def main(apk):
     wait_for(lambda: inventory("images") == sorted(NAMES), "two synthetic media rows", 90)
     require(inventory("video") == [], "Unexpected video rows")
     adb("install", "--no-streaming", str(apk), timeout=120)
-    for perm in ("READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO"):
-        adb("shell", "pm", "grant", PACKAGE, "android.permission." + perm)
+    # Exercise actual Android consent in the disposable emulator, not shell-grant approximations.
     print("PASS exact synthetic inventory and install", flush=True)
+    print("Fixture rows", adb("shell", "content", "query", "--uri", "content://media/external/images/media",
+          "--projection", "_display_name:mime_type:is_pending:is_trashed:volume_name"), flush=True)
     adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
     adb("shell", "wm", "dismiss-keyguard")
     print(adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity", timeout=45), flush=True)
     wait_for(lambda: PACKAGE in next((line for line in adb("shell","dumpsys","window").splitlines() if "mCurrentFocus=" in line), ""), "Gallery focused", 60)
+    tap("Choose media access")
+    def full_access_dialog():
+        nodes = ui()
+        choices = [n for n in nodes if n.get("package") in ("com.android.permissioncontroller", "com.google.android.permissioncontroller")
+                   and (n.get("text") or "").strip().lower() in ("allow all photos and videos", "allow all photos", "allow all", "allow")]
+        if not choices:
+            return False
+        x,y = point(choices[0])
+        adb("shell","input","tap",str(x),str(y))
+        return True
+    try:
+        wait_for(full_access_dialog, "Android full synthetic media consent", 35)
+    except RuntimeError:
+        print("Permission-dialog labels", [(n.get("package"), n.get("text")) for n in ui() if n.get("text")], flush=True)
+        raise
+    print("Media appops", adb("shell","cmd","appops","get",PACKAGE,"READ_MEDIA_IMAGES"), flush=True)
+    print("Video appops", adb("shell","cmd","appops","get",PACKAGE,"READ_MEDIA_VIDEO"), flush=True)
+    # Relaunch once after permission UI so the candidate must requery the authorized provider.
+    adb("shell","am","force-stop",PACKAGE)
+    print(adb("shell","am","start","-W","-n",PACKAGE+"/.MainActivity",timeout=45), flush=True)
     locate(NAMES[0], 60)
     locate(NAMES[1])
     print("PASS synthetic library and app launch", flush=True)
