@@ -127,7 +127,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     val activity = LocalActivity.current ?: return
     val prefs = remember { activity.getSharedPreferences("gallery-local", 0) }
     val collectionPrefs = remember { activity.getSharedPreferences("gallery-collections-v1", 0) }
-    var collections by remember { mutableStateOf(decodeCollections(collectionPrefs.getStringSet("records", emptySet())!!.toSet())) }
+    var collections by remember { mutableStateOf(runCatching { decodeCollections(collectionPrefs.getStringSet("records", emptySet())!!.toSet()) }.getOrNull()) }
     var collectionId by remember { mutableStateOf<String?>(null) }
     var collectionTargets by remember(revision, foreground) { mutableStateOf<Set<String>?>(null) }
     var collectionName by remember { mutableStateOf("") }
@@ -202,7 +202,11 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     // Never render or share the previous permission snapshot while a resume/reselection is revalidated.
     val ready = loadedRevision == revision && loadedAccess == (photos to videos)
     val allItems = if (ready) loadedItems else emptyList()
-    val items = remember(allItems, hidden, archived, tab) { scopedCollection(allItems, hidden, archived, libraryScope(tab)) }
+    val activeCollection = collections?.firstOrNull { it.id == collectionId }
+    val items = remember(allItems, hidden, archived, tab, activeCollection) {
+        val scoped = scopedCollection(allItems, hidden, archived, libraryScope(tab))
+        if (tab == "Collection") activeCollection?.let { visibleCollection(it, scoped) }.orEmpty() else scoped
+    }
     LaunchedEffect(revision, photos, videos) {
         loading = true
         error = null
@@ -211,7 +215,10 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             loadedItems = fresh
             loadedAccess = photos to videos
             loadedRevision = revision
-            val allowedUris = scopedCollection(fresh, hidden, archived, libraryScope(tab)).map { it.uri }.toSet()
+            val scoped = scopedCollection(fresh, hidden, archived, libraryScope(tab))
+            val allowed = if (tab == "Collection") collections?.firstOrNull { it.id == collectionId }
+                ?.let { visibleCollection(it, scoped) }.orEmpty() else scoped
+            val allowedUris = allowed.map { it.uri }.toSet()
             pendingShare = pendingShare?.takeIf { it.isNotEmpty() && allowedUris.containsAll(it) }
             if (!allowedUris.containsAll(selection)) { selection = emptySet(); selectionMode = false }
             if (copyTargets?.all { it in allowedUris } == false) copyTargets = null
@@ -373,16 +380,12 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         )
     }
     val activeFilter = if (tab == "Favorites") MediaFilter.Favorites else filter
-    val activeCollection = collections?.firstOrNull { it.id == collectionId }
-    val collectionItems = remember(activeCollection, items, tab) {
-        if (tab == "Collection") activeCollection?.let { visibleCollection(it, items) }.orEmpty() else items
-    }
-    val filtered = remember(collectionItems, query, activeFilter, favorites, album) { filterMedia(collectionItems, query, activeFilter, favorites, album) }
+    val filtered = remember(items, query, activeFilter, favorites, album) { filterMedia(items, query, activeFilter, favorites, album) }
     // The viewer, slideshow and timeline share the same ordering, including unknown dates.
     val visible = remember(filtered, timelineOrder) {
         orderedMediaDays(groupByDay(filtered, ZoneId.systemDefault()), timelineOrder).flatMap { it.entries }
     }
-    val current = remember(collectionItems, opened) { collectionItems.firstOrNull { it.uri == opened } }
+    val current = remember(items, opened) { items.firstOrNull { it.uri == opened } }
     val albumTrashContext by rememberUpdatedState(Triple(revision, foreground, tab))
     val latestHidden by rememberUpdatedState(hidden + archived)
     val albumTrashAvailable = Build.VERSION.SDK_INT >= 30 && fullLibraryAccess() &&
@@ -567,7 +570,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     fun removeFromActive(uris: Set<String>) {
         val existing = collections ?: return
         val target = activeCollection ?: return
-        if (!canActOnMedia() || exactMediaSelection(collectionItems, uris, MAX_COLLECTION_MEMBERS) == null) return
+        if (!canActOnMedia() || exactMediaSelection(items, uris, MAX_COLLECTION_MEMBERS) == null) return
         if (saveCollections(existing.map { if (it.id == target.id) removeCollectionMembers(it, uris) else it })) {
             selection = emptySet(); selectionMode = false; opened = null
         }
@@ -575,10 +578,10 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     fun setActiveCover(uri: String) {
         val target = activeCollection ?: return
         val existing = collections ?: return
-        if (!canActOnMedia() || exactMediaSelection(collectionItems, setOf(uri)) == null) return
+        if (!canActOnMedia() || exactMediaSelection(items, setOf(uri)) == null) return
         saveCollections(existing.map { if (it.id == target.id) it.copy(cover = uri) else it })
     }
-    if (collectionTargets != null && canActOnMedia() && collections != null) {
+    if (collectionTargets != null && !collectionCreate && canActOnMedia() && collections != null) {
         AlertDialog(onDismissRequest = { collectionTargets = null }, title = { Text("Add to collection") },
             text = { Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                 Text("References only. Original files are not copied or moved.", style = MaterialTheme.typography.bodySmall)
@@ -602,9 +605,18 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                     if (saveCollections(existing.map { if (it.id == editing) it.copy(title = collectionName.trim()) else it })) collectionRename = null
                 } else {
                     val created = newCollection(collectionName.trim(), existing)
-                    if (created != null && saveCollections(existing + created)) {
+                    val targets = collectionTargets
+                    val complete = if (targets == null) created else {
+                        val entries = exactMediaSelection(items, targets, MAX_COLLECTION_MEMBERS)
+                        if (created != null && canActOnMedia() && entries != null && targets.none { it in hidden || it in archived })
+                            addCollectionMembers(created, entries) else null
+                    }
+                    if (complete == null) error = "Collection or media selection is no longer available."
+                    else if (saveCollections(existing + complete)) {
                         collectionCreate = false
-                        if (collectionTargets != null) addToCollection(created.id)
+                        if (targets != null) {
+                            collectionTargets = null; selection = emptySet(); selectionMode = false
+                        }
                     }
                 }
                 collectionName = ""
