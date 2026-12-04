@@ -1,7 +1,6 @@
 package com.goreecloud.gallery
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.res.painterResource
@@ -30,7 +29,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-internal enum class GalleryGlyph { Photos, Heart, More, Back, Next, Search, Close, Grid, Share, Edit, Shield, Settings, Play }
+internal enum class GalleryGlyph { Photos, Favorite, More, Back, Next, Search, Close, Grid, Share, Edit, Shield, Settings, Play }
 
 internal fun galleryDayLabel(day: LocalDate?, today: LocalDate = LocalDate.now()): String = when (day) {
     null -> "Unknown date"
@@ -43,6 +42,7 @@ internal fun galleryDayLabel(day: LocalDate?, today: LocalDate = LocalDate.now()
 @Composable
 internal fun GalleryIcon(glyph: GalleryGlyph, modifier: Modifier = Modifier, tint: Color = LocalContentColor.current) {
     val resource = when (glyph) {
+        GalleryGlyph.Favorite -> R.drawable.gallery_nav_favorites
         GalleryGlyph.More -> R.drawable.gc_glyph_more
         GalleryGlyph.Back -> R.drawable.gc_glyph_arrow_left
         GalleryGlyph.Next -> R.drawable.gc_glyph_arrow_right
@@ -72,10 +72,6 @@ internal fun GalleryIcon(glyph: GalleryGlyph, modifier: Modifier = Modifier, tin
             fun circle(x: Float,y: Float,r: Float) = drawCircle(tint,r,Offset(x,y),style = stroke)
             when (glyph) {
                 GalleryGlyph.Photos -> { rect(3f,4f,18f,16f); circle(8f,9f,1.5f); path(4f,17f,10f,12f,14f,15f,17f,11f,20f,14f) }
-                GalleryGlyph.Heart -> {
-                    val p = Path().apply { moveTo(12f,20f); cubicTo(8f,17f,3f,13f,3f,8.5f); cubicTo(3f,3f,10f,2f,12f,7f); cubicTo(14f,2f,21f,3f,21f,8.5f); cubicTo(21f,13f,16f,17f,12f,20f); close() }
-                    drawPath(p,tint,style=stroke)
-                }
                 GalleryGlyph.Play -> path(8f,4f,20f,12f,8f,20f,8f,4f)
                 else -> Unit // Canonical drawable branches are handled above.
             }
@@ -95,13 +91,15 @@ internal fun GalleryAction(glyph: GalleryGlyph, label: String, enabled: Boolean 
     Column(Modifier.widthIn(min = 64.dp).heightIn(min = 56.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .semantics { this.selected = selected }.padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        GalleryIcon(glyph, tint = color)
+        if (glyph == GalleryGlyph.Favorite && selected) {
+            Icon(painterResource(R.drawable.gallery_nav_favorites_selected), null, Modifier.size(24.dp), tint = color)
+        } else GalleryIcon(glyph, tint = color)
         Text(label, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
     }
 }
 internal val galleryDestinations = listOf("Photos", "Albums", "Favorites")
 
-/** Text-led library navigation; no decorative glyph, floating pill or boxed shortcut. */
+/** Labeled destination glyphs, with distinct outline and filled states. No floating pill or boxed shortcut. */
 @Composable
 internal fun GalleryNavigation(tab: String, onNavigate: (String) -> Unit) {
     Surface(color = MaterialTheme.colorScheme.background) {
@@ -110,19 +108,21 @@ internal fun GalleryNavigation(tab: String, onNavigate: (String) -> Unit) {
             Row(Modifier.fillMaxWidth().navigationBarsPadding().selectableGroup().padding(horizontal = 12.dp)) {
                 galleryDestinations.forEach { name ->
                     val active = name == tab
-                    Column(Modifier.weight(1f).heightIn(min = 56.dp).selectable(
-                        selected = active, role = Role.Tab, onClick = { if (!active) onNavigate(name) }),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.fillMaxWidth().height(3.dp), contentAlignment = Alignment.Center) {
-                            if (active) Box(Modifier.width(32.dp).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
-                        }
-                        Box(Modifier.fillMaxWidth().heightIn(min = 53.dp).padding(horizontal = 4.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center) {
-                            Text(name, style = MaterialTheme.typography.titleSmall,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                        }
+                    val icon = when (name) {
+                        "Photos" -> if (active) R.drawable.gallery_nav_photos_selected else R.drawable.gallery_nav_photos
+                        "Albums" -> if (active) R.drawable.gallery_nav_albums_selected else R.drawable.gallery_nav_albums
+                        else -> if (active) R.drawable.gallery_nav_favorites_selected else R.drawable.gallery_nav_favorites
+                    }
+                    val tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    Column(Modifier.weight(1f).heightIn(min = 60.dp).selectable(
+                        selected = active, role = Role.Tab, onClick = { if (!active) onNavigate(name) })
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
+                        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(24.dp), tint = tint)
+                        Text(name, style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            color = tint, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                 }
             }

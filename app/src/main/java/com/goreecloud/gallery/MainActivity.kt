@@ -461,7 +461,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                         TextButton(onClick = { slideshow = false }) { Text("Stop slideshow") }
                     } else {
                         GalleryAction(GalleryGlyph.Share, "Share", enabled = !copyBusy, onClick = { pendingShare = setOf(current.uri) })
-                        GalleryAction(GalleryGlyph.Heart, if (current.uri in favorites) "Unfavorite" else "Favorite",
+                        GalleryAction(GalleryGlyph.Favorite, if (current.uri in favorites) "Unfavorite" else "Favorite",
                             selected = current.uri in favorites, onClick = { favorite(current.uri) })
                         if (!current.video && Build.VERSION.SDK_INT >= 29)
                             GalleryAction(GalleryGlyph.Edit, "Edit", enabled = !copyBusy, onClick = { editorUri = current.uri })
@@ -528,7 +528,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                     GallerySettingRow(GalleryGlyph.Search, "Exact duplicates", "Read-only local review",
                         enabled = ready && foreground && !copyBusy && items.isNotEmpty(), onClick = { duplicatesOpen = true })
                     HorizontalDivider()
-                    GallerySettingRow(GalleryGlyph.Heart, "Clear favorites", "Removes local favorites, not photos",
+                    GallerySettingRow(GalleryGlyph.Favorite, "Clear favorites", "Removes local favorites, not photos",
                         onClick = { favorites = emptySet(); prefs.edit { remove("favorites") } })
                     HorizontalDivider()
                     GallerySettingRow(GalleryGlyph.Settings, "Android app settings", "Permissions and system controls",
@@ -600,7 +600,11 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                                     onLongClick = { selection = selection + entry.uri })) {
                                 Thumbnail(entry, Modifier.fillMaxSize(), foreground)
                                 if (entry.video) Surface(Modifier.align(Alignment.BottomEnd).padding(4.dp), shape = RoundedCornerShape(6.dp)) { Text("Video", Modifier.padding(4.dp), style = MaterialTheme.typography.labelSmall) }
-                                if (entry.uri in favorites || entry.uri in selection) Surface(Modifier.align(Alignment.TopEnd).padding(4.dp), shape = RoundedCornerShape(8.dp)) { Text(if (entry.uri in selection) "✓" else "♥", Modifier.padding(5.dp)) }
+                                if (entry.uri in favorites || entry.uri in selection) Surface(Modifier.align(Alignment.TopEnd).padding(4.dp), shape = RoundedCornerShape(8.dp)) {
+                                    if (entry.uri in selection) Text("✓", Modifier.padding(5.dp))
+                                    else Icon(androidx.compose.ui.res.painterResource(R.drawable.gallery_nav_favorites_selected),
+                                        contentDescription = "Favorite", modifier = Modifier.padding(5.dp).size(16.dp))
+                                }
                             }
                         }
                         }

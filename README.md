@@ -65,3 +65,5 @@ Founder rejected the installed 0.1.12-dev appearance on December 4, 2026. Replac
 - [Integrations](docs/INTEGRATIONS.md)
 
 Navigation correction: founder rejected previous bottom glyphs. Proposed text-led Photos / Albums / Favorites navigation with secondary tools in the header and canonical GC UI action glyphs; see docs/VISUAL-CORRECTION.md. New render and founder review required.
+
+Founder preference update: labeled glyph navigation restored with proposed mosaic, stacked album and star vectors (outline/solid states); old text-only proposal superseded. Shared action glyphs and official launcher retained. Exact glyph/render review pending.
