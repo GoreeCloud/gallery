@@ -8,11 +8,34 @@ class GalleryPreferencesAndAlbumTrashTest {
         MediaEntry("content://media/external/images/media/$id", "Item$id", "Same label", mime, 10L, 20L, 1, 1, key)
 
     @Test fun roundedDefaultAndStoredChoices() {
-        assertEquals(PhotoCorners.Rounded, photoCornersFromPreference(null))
-        assertEquals(PhotoCorners.Rounded, photoCornersFromPreference("unknown"))
+        assertEquals(PhotoCorners.Soft, photoCornersFromPreference(null))
+        assertEquals(PhotoCorners.Soft, photoCornersFromPreference("unknown"))
         assertEquals(8, photoCornersFromPreference("Rounded").radiusDp)
         assertEquals(0, photoCornersFromPreference("Square").radiusDp)
         assertEquals(14, photoCornersFromPreference("Soft").radiusDp)
+    }
+    @Test fun spacingAndSortingPreferences() {
+        assertEquals(PhotoSpacing.Comfortable, photoSpacingFromPreference(null))
+        assertEquals(7, photoSpacingFromPreference("bad").gapDp)
+        assertEquals(10, photoSpacingFromPreference("Spacious").gapDp)
+        assertEquals(TimelineOrder.Newest, timelineOrderFromPreference(null))
+        val day1 = MediaDay(java.time.LocalDate.of(2026,12,3), listOf(media(1), media(2)))
+        val day2 = MediaDay(java.time.LocalDate.of(2026,12,2), listOf(media(3)))
+        val unknown = MediaDay(null, listOf(media(4)))
+        val days = listOf(day1, day2, unknown)
+        assertEquals(days, orderedMediaDays(days, TimelineOrder.Newest))
+        assertEquals(listOf(day2, day1.copy(entries = day1.entries.reversed()), unknown),
+            orderedMediaDays(days, TimelineOrder.Oldest))
+    }
+    @Test fun hiddenScopeAndAlbumTrashProtection() {
+        val a = media(1)
+        val b = media(2)
+        val marks = setOf(b.uri, "absent")
+        assertEquals(listOf(a), scopedGalleryMedia(listOf(a,b), marks, false))
+        assertEquals(listOf(b), scopedGalleryMedia(listOf(a,b), marks, true))
+        assertTrue(albumContainsHidden(requireNotNull(planAlbumTrash(listOf(a,b), a.albumKey)), marks))
+        assertFalse(albumContainsHidden(requireNotNull(planAlbumTrash(listOf(a), a.albumKey)), marks))
+        assertTrue(scopedGalleryMedia(emptyList(), marks, true).isEmpty())
     }
     @Test fun albumPlanUsesExactIdentityAndAllMediaTypes() {
         val a = media(1)

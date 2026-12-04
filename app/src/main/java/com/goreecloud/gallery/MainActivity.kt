@@ -122,6 +122,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     val activity = LocalActivity.current ?: return
     val prefs = remember { activity.getSharedPreferences("gallery-local", 0) }
     var favorites by remember { mutableStateOf(prefs.getStringSet("favorites", emptySet())!!.toSet()) }
+    var hidden by remember { mutableStateOf(prefs.getStringSet("hiddenMedia", emptySet())!!.toSet()) }
     var tab by remember { mutableStateOf("Photos") }
     var filter by remember { mutableStateOf(MediaFilter.All) }
     var query by remember { mutableStateOf("") }
@@ -151,6 +152,11 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     var clearFavoritesConfirm by remember { mutableStateOf(false) }
     var cornersOpen by remember { mutableStateOf(false) }
     var photoCorners by remember { mutableStateOf(photoCornersFromPreference(prefs.getString("photoCorners", null))) }
+    var photoSpacing by remember { mutableStateOf(photoSpacingFromPreference(prefs.getString("photoSpacing", null))) }
+    var timelineOrder by remember { mutableStateOf(timelineOrderFromPreference(prefs.getString("timelineOrder", null))) }
+    var appearanceChoice by remember { mutableStateOf<String?>(null) }
+    var contextUri by remember(revision, foreground, tab) { mutableStateOf<String?>(null) }
+    var contextDetailsUri by remember(revision, foreground, tab) { mutableStateOf<String?>(null) }
     var albumTrashPlan by remember(revision, foreground) { mutableStateOf<AlbumTrashPlan?>(null) }
     var albumTrashBusy by remember { mutableStateOf(false) }
     val galleryScope = rememberCoroutineScope()
@@ -179,7 +185,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     val videos = old || activity.allowed(Manifest.permission.READ_MEDIA_VIDEO) || partial
     // Never render or share the previous permission snapshot while a resume/reselection is revalidated.
     val ready = loadedRevision == revision && loadedAccess == (photos to videos)
-    val items = if (ready) loadedItems else emptyList()
+    val allItems = if (ready) loadedItems else emptyList()
+    val items = remember(allItems, hidden, tab) { scopedGalleryMedia(allItems, hidden, tab == "Hidden media") }
     LaunchedEffect(revision, photos, videos) {
         loading = true
         error = null
@@ -188,7 +195,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             loadedItems = fresh
             loadedAccess = photos to videos
             loadedRevision = revision
-            val allowedUris = fresh.map { it.uri }.toSet()
+            val allowedUris = scopedGalleryMedia(fresh, hidden, tab == "Hidden media").map { it.uri }.toSet()
             pendingShare = pendingShare?.intersect(allowedUris)?.takeIf { it.isNotEmpty() }
             selection = selection.intersect(allowedUris)
             if (copyTargets?.all { it in allowedUris } == false) copyTargets = null
@@ -293,6 +300,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     val visible = remember(items, query, activeFilter, favorites, album) { filterMedia(items, query, activeFilter, favorites, album) }
     val current = remember(items, opened) { items.firstOrNull { it.uri == opened } }
     val albumTrashContext by rememberUpdatedState(Triple(revision, foreground, tab))
+    val latestHidden by rememberUpdatedState(hidden)
     val albumTrashAvailable = Build.VERSION.SDK_INT >= 30 && fullLibraryAccess() &&
         ready && foreground && !loading && error == null && !copyBusy && !albumTrashBusy
     fun requestAlbumTrash(key: String) {
@@ -300,9 +308,13 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             error = "Album deletion requires a current library and full photo and video access."
             return
         }
-        val plan = planAlbumTrash(items, key)
+        val plan = planAlbumTrash(allItems, key)
         if (plan == null) {
             error = "This album is empty or exceeds the 2000-item request limit. Select smaller groups of media."
+            return
+        }
+        if (albumContainsHidden(plan, hidden)) {
+            error = "This album contains hidden media. Unhide those items before deleting the whole album."
             return
         }
         albumTrashPlan = plan
@@ -323,7 +335,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                                 readMedia(activity.contentResolver, true, true, signal = signal, requireComplete = true)
                             }
                             if (albumTrashContext != originalContext || !fullLibraryAccess() ||
-                                !albumTrashStillMatches(plan, fresh)) {
+                                !albumTrashStillMatches(plan, fresh) || albumContainsHidden(plan, latestHidden)) {
                                 error = "Album contents or access changed. Refresh and review the album again."
                                 refresh()
                             } else {
@@ -439,6 +451,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     fun navigate(name: String) {
         trashRevision = -1; tab = name; album = null; filter = MediaFilter.All
         query = ""; searchOpen = false; selection = emptySet(); libraryMenu = false; albumTrashPlan = null
+        opened = null; editorUri = null; pendingShare = null; copyTargets = null; contextUri = null; contextDetailsUri = null
     }
     fun back() {
         when {
@@ -446,7 +459,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             selection.isNotEmpty() -> selection = emptySet()
             searchOpen -> { searchOpen = false; query = "" }
             album != null -> album = null
-            tab == "Trash" || tab == "Settings" -> navigate("Photos")
+            tab == "Hidden media" || tab == "Trash" -> navigate("Settings")
+            tab == "Settings" -> navigate("Photos")
         }
     }
     if (clearFavoritesConfirm && foreground && tab == "Settings") {
@@ -459,7 +473,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             dismissButton = { TextButton(onClick = { clearFavoritesConfirm = false }) { Text("Cancel") } })
     }
     LaunchedEffect(tab, foreground) {
-        if (tab != "Settings" || !foreground) { clearFavoritesConfirm = false; cornersOpen = false }
+        if (tab != "Settings" || !foreground) { clearFavoritesConfirm = false; cornersOpen = false; appearanceChoice = null }
     }
     if (cornersOpen && tab == "Settings" && foreground) {
         AlertDialog(onDismissRequest = { cornersOpen = false },
@@ -481,9 +495,64 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             },
             confirmButton = { TextButton(onClick = { cornersOpen = false }) { Text("Done") } })
     }
+    if (appearanceChoice != null && tab == "Settings" && foreground) {
+        val spacing = appearanceChoice == "Photo spacing"
+        val choices = if (spacing) PhotoSpacing.entries.map { it.label } else TimelineOrder.entries.map { it.label }
+        val selectedIndex = if (spacing) photoSpacing.ordinal else timelineOrder.ordinal
+        AlertDialog(onDismissRequest = { appearanceChoice = null },
+            title = { Text(requireNotNull(appearanceChoice)) },
+            text = { Column {
+                choices.forEachIndexed { index, label ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
+                        if (spacing) {
+                            photoSpacing = PhotoSpacing.entries[index]; prefs.edit { putString("photoSpacing", photoSpacing.name) }
+                        } else {
+                            timelineOrder = TimelineOrder.entries[index]; prefs.edit { putString("timelineOrder", timelineOrder.name) }
+                        }
+                        appearanceChoice = null
+                    }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = selectedIndex == index, onClick = null)
+                        Spacer(Modifier.width(12.dp)); Text(label)
+                    }
+                }
+            } },
+            confirmButton = { TextButton(onClick = { appearanceChoice = null }) { Text("Done") } })
+    }
+    if (ready && foreground && !copyBusy && !albumTrashBusy) {
+        val entry = visible.firstOrNull { it.uri == contextUri }
+        if (entry != null) {
+            val isHidden = entry.uri in hidden
+            MediaContextSheet(entry, entry.uri in favorites, isHidden,
+                onDismiss = { contextUri = null },
+                onFavorite = { contextUri = null; favorite(entry.uri) },
+                onHide = {
+                    contextUri = null
+                    hidden = if (isHidden) hidden - entry.uri else hidden + entry.uri
+                    prefs.edit { putStringSet("hiddenMedia", hidden) }
+                    selection = selection - entry.uri
+                    if (opened == entry.uri) opened = null
+                    if (editorUri == entry.uri) editorUri = null
+                },
+                onSelect = { contextUri = null; selection = setOf(entry.uri) },
+                onDetails = { contextUri = null; contextDetailsUri = entry.uri },
+                onShare = { contextUri = null; pendingShare = setOf(entry.uri) },
+                onEdit = if (!entry.video && Build.VERSION.SDK_INT >= 29) ({ contextUri = null; editorUri = entry.uri }) else null,
+                onCopy = if (Build.VERSION.SDK_INT >= 29) ({ contextUri = null; chooseAlbumCopy(setOf(entry.uri)) }) else null,
+                onTrash = if (Build.VERSION.SDK_INT >= 30) ({ contextUri = null; moveToTrash(setOf(entry.uri)) }) else null)
+        }
+        visible.firstOrNull { it.uri == contextDetailsUri }?.let { detail ->
+            AlertDialog(onDismissRequest = { contextDetailsUri = null }, title = { Text("Media details") },
+                text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    mediaDetailRows(detail).forEach { (label, value) ->
+                        Text(label, style = MaterialTheme.typography.labelMedium)
+                        Text(value, style = MaterialTheme.typography.bodyLarge)
+                    }
+                } }, confirmButton = { TextButton(onClick = { contextDetailsUri = null }) { Text("Close") } })
+        }
+    }
     val viewerActive = current != null
     val canSearch = !viewerActive && selection.isEmpty() && tab != "Trash" && tab != "Settings" && (photos || videos)
-    val canBack = viewerActive || selection.isNotEmpty() || album != null || searchOpen || tab == "Trash"
+    val canBack = viewerActive || selection.isNotEmpty() || album != null || searchOpen || tab == "Trash" || tab == "Hidden media"
     BackHandler(canBack || tab == "Settings") { back() }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -669,6 +738,12 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                     Text("Appearance", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
                     GallerySettingRow(GalleryGlyph.Grid, "Photo corners", photoCorners.label, onClick = { cornersOpen = true })
                     HorizontalDivider()
+                    GallerySettingRow(GalleryGlyph.Spacing, "Photo spacing", photoSpacing.label, onClick = { appearanceChoice = "Photo spacing" })
+                    HorizontalDivider()
+                    GallerySettingRow(GalleryGlyph.Sort, "Timeline order", timelineOrder.label, onClick = { appearanceChoice = "Timeline order" })
+                    HorizontalDivider()
+                    GallerySettingRow(GalleryGlyph.Hide, "Hidden media", "Hidden in Gallery only — not encrypted", onClick = { navigate("Hidden media") })
+                    HorizontalDivider()
                     if (Build.VERSION.SDK_INT >= 30) {
                         GallerySettingRow(GalleryGlyph.Trash, "Recently deleted", "Review and restore trashed media", onClick = { navigate("Trash") })
                         HorizontalDivider()
@@ -704,6 +779,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                 }
             } else {
                 if (loading || !ready) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (tab == "Hidden media") Text("Hidden in Gallery only. Other apps may still show these files.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                 if (tab == "Albums" && album == null) {
                     val groups = remember(visible) { groupAlbums(visible) }
                     if (groups.isEmpty() && !loading && ready) GalleryEmpty("No albums", "Albums appear when media is available.", Modifier.weight(1f))
@@ -739,7 +815,9 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                     }
                 } else {
                     if (visible.isEmpty() && !loading && ready) {
-                        if (tab == "Favorites" && query.isBlank()) {
+                        if (tab == "Hidden media" && query.isBlank()) {
+                            GalleryEmpty("No accessible hidden media", "Long-press an item and choose Hide in Gallery.", Modifier.weight(1f), glyph = GalleryGlyph.Hide)
+                        } else if (tab == "Favorites" && query.isBlank()) {
                             GalleryEmpty("No favorites yet", "Open a photo and tap the star to keep it here.",
                                 Modifier.weight(1f), glyph = GalleryGlyph.Favorite)
                         } else if (items.isEmpty() && query.isBlank()) {
@@ -747,10 +825,11 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                                 Modifier.weight(1f))
                         } else GalleryEmpty("No matching media", "Try another filter or search.", Modifier.weight(1f))
                     }
-                    val days = remember(visible) { groupByDay(visible, ZoneId.systemDefault()) }
+                    val days = remember(visible, timelineOrder) { orderedMediaDays(groupByDay(visible, ZoneId.systemDefault()), timelineOrder) }
+                    val gap = if (tab == "Photos") photoSpacing.gapDp.dp else 3.dp
                     if (days.isNotEmpty()) LazyVerticalGrid(GridCells.Adaptive(density.cellDp.dp), Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 1.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        contentPadding = PaddingValues(horizontal = gap, vertical = 1.dp),
+                        verticalArrangement = Arrangement.spacedBy(gap), horizontalArrangement = Arrangement.spacedBy(gap)) {
                         days.forEach { day ->
                             item(key = "day:" + day.day, span = { GridItemSpan(maxLineSpan) }) {
                                 Text(galleryDayLabel(day.day),
@@ -762,7 +841,11 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                                 .clip(RoundedCornerShape((if (tab == "Photos") photoCorners.radiusDp else 0).dp))
                                 .semantics { selected = entry.uri in selection }
                                 .combinedClickable(onClick = { if (selection.isEmpty()) opened = entry.uri else selection = if (entry.uri in selection) selection - entry.uri else selection + entry.uri },
-                                    onLongClick = { selection = selection + entry.uri })) {
+                                    onLongClickLabel = "Media actions", onLongClick = {
+                                        if (foreground && ready && !copyBusy && !albumTrashBusy) {
+                                            if (selection.isEmpty()) contextUri = entry.uri else selection = selection + entry.uri
+                                        }
+                                    })) {
                                 Thumbnail(entry, Modifier.fillMaxSize(), foreground)
                                 if (entry.video) Surface(Modifier.align(Alignment.BottomEnd).padding(4.dp), shape = RoundedCornerShape(6.dp)) { Text("Video", Modifier.padding(4.dp), style = MaterialTheme.typography.labelSmall) }
                                 if (entry.uri in favorites || entry.uri in selection) Surface(Modifier.align(Alignment.TopEnd).padding(4.dp), shape = RoundedCornerShape(8.dp)) {

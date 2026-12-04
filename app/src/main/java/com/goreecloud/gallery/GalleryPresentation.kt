@@ -1,6 +1,8 @@
 package com.goreecloud.gallery
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.res.painterResource
@@ -29,7 +31,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-internal enum class GalleryGlyph { Photos, Favorite, More, Back, Next, Search, Close, Grid, Share, Edit, Shield, Settings, Play, Duplicates, ClearFavorite, Adjust, Crop, Filters, Chevron, Trash }
+internal enum class GalleryGlyph { Photos, Favorite, More, Back, Next, Search, Close, Grid, Share, Edit, Shield, Settings, Play, Duplicates, ClearFavorite, Adjust, Crop, Filters, Chevron, Trash, Hide, Show, Info, Select, Copy, Spacing, Sort }
 
 internal fun galleryDayLabel(day: LocalDate?, today: LocalDate = LocalDate.now()): String = when (day) {
     null -> "Unknown date"
@@ -60,6 +62,13 @@ internal fun GalleryIcon(glyph: GalleryGlyph, modifier: Modifier = Modifier, tin
         GalleryGlyph.Shield -> R.drawable.gc_glyph_shield
         GalleryGlyph.Settings -> R.drawable.gc_glyph_settings
         GalleryGlyph.Trash -> R.drawable.gallery_glyph_trash
+        GalleryGlyph.Hide -> R.drawable.gc_glyph_eye_off
+        GalleryGlyph.Show -> R.drawable.gc_glyph_eye
+        GalleryGlyph.Info -> R.drawable.gc_glyph_info
+        GalleryGlyph.Select -> R.drawable.gc_glyph_check
+        GalleryGlyph.Copy -> R.drawable.gallery_glyph_duplicates
+        GalleryGlyph.Spacing -> R.drawable.gallery_glyph_spacing
+        GalleryGlyph.Sort -> R.drawable.gallery_glyph_sort
         else -> null
     }
     if (resource != null) {
@@ -182,6 +191,62 @@ internal fun GalleryEditorModes(active: String, enabled: Boolean, onSelect: (Str
                     fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
+        }
+    }
+}
+
+/** Flat, contextual native sheet. No permanent toolbar, no generic card collection. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MediaContextSheet(entry: MediaEntry, favorite: Boolean, hidden: Boolean,
+    onDismiss: () -> Unit, onFavorite: () -> Unit, onHide: () -> Unit,
+    onSelect: () -> Unit, onDetails: () -> Unit, onShare: () -> Unit,
+    onEdit: (() -> Unit)?, onCopy: (() -> Unit)?, onTrash: (() -> Unit)?) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth()
+            .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 20.dp)) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Thumbnail(entry, Modifier.size(56.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)))
+                Column(Modifier.weight(1f)) {
+                    Text(entry.name, style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(if (entry.video) "Video" else "Photo", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                GalleryIconButton(GalleryGlyph.Close, "Close media actions", onClick = onDismiss)
+            }
+            HorizontalDivider()
+            MediaContextRow(GalleryGlyph.Favorite, if (favorite) "Remove from favorites" else "Add to favorites", onFavorite)
+            MediaContextRow(if (hidden) GalleryGlyph.Show else GalleryGlyph.Hide,
+                if (hidden) "Unhide in Gallery" else "Hide in Gallery", onHide,
+                subtitle = "Does not encrypt or move the file")
+            MediaContextRow(GalleryGlyph.Share, "Share original", onShare)
+            onEdit?.let { MediaContextRow(GalleryGlyph.Edit, "Edit photo", it) }
+            onCopy?.let { MediaContextRow(GalleryGlyph.Copy, "Copy to album", it) }
+            MediaContextRow(GalleryGlyph.Info, "Media details", onDetails)
+            MediaContextRow(GalleryGlyph.Select, "Select multiple", onSelect)
+            onTrash?.let {
+                HorizontalDivider()
+                MediaContextRow(GalleryGlyph.Trash, "Move to trash", it, destructive = true)
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun MediaContextRow(glyph: GalleryGlyph, label: String, onClick: () -> Unit,
+    subtitle: String? = null, destructive: Boolean = false) {
+    val color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick)
+        .padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        GalleryIcon(glyph, tint = color)
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = color)
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
