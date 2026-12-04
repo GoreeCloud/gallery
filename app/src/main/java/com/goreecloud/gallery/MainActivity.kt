@@ -137,6 +137,9 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     var tagTargets by remember(revision, foreground) { mutableStateOf<Set<String>?>(null) }
     var tagName by remember { mutableStateOf("") }
     var activeTagId by remember { mutableStateOf<String?>(null) }
+    val annotationPrefs = remember { activity.getSharedPreferences("gallery-annotations-v1", 0) }
+    var annotations by remember { mutableStateOf(runCatching { decodeAnnotations(annotationPrefs.getStringSet("records", emptySet())!!.toSet()) }.getOrNull()) }
+    var annotationTarget by remember(revision, foreground) { mutableStateOf<MediaEntry?>(null) }
     var searchHelp by remember { mutableStateOf(false) }
     var collectionId by remember { mutableStateOf<String?>(null) }
     var smartRule by remember { mutableStateOf<SmartRule?>(null) }
@@ -248,7 +251,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         onDispose { if (registered) resolver.unregisterContentObserver(observer) }
     }
     val refreshAllowed = foreground && !copyBusy && !privateShareBusy && privateShareRequest == null && !albumTrashBusy && editorUri == null &&
-        copyTargets == null && pendingShare == null && collectionTargets == null && tagTargets == null &&
+        copyTargets == null && pendingShare == null && collectionTargets == null && tagTargets == null && annotationTarget == null &&
         albumTrashPlan == null && batchHideTargets == null && !loading
     LaunchedEffect(refreshAllowed) {
         if (refreshAllowed) snapshotFlow { mediaChanges }.collect { seen ->
@@ -265,12 +268,12 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     val activeCollection = collections?.firstOrNull { it.id == collectionId }
     val activeTag = tags?.firstOrNull { it.id == activeTagId }
     val activeSavedRule = savedRules?.firstOrNull { it.id == savedRuleId }
-    val items = remember(allItems, hidden, archived, tab, activeCollection, activeTag, smartRule, smartToday, activeSavedRule, tags) {
+    val items = remember(allItems, hidden, archived, tab, activeCollection, activeTag, smartRule, smartToday, activeSavedRule, tags, annotations) {
         val scoped = scopedCollection(allItems, hidden, archived, libraryScope(tab))
         when (tab) {
             "Collection" -> activeCollection?.let { visibleCollection(it, scoped) }.orEmpty()
             "Tag" -> activeTag?.let { visibleCollection(it, scoped) }.orEmpty()
-            "Saved collection" -> savedRuleMedia(activeSavedRule, scoped, tags, ZoneId.systemDefault())
+            "Saved collection" -> savedRuleMedia(activeSavedRule, scoped, tags, ZoneId.systemDefault(), annotations)
             "Smart collection" -> smartRule?.let { rule -> scoped.filter { matchesSmartRule(it, rule, smartToday, ZoneId.systemDefault()) } }.orEmpty()
             else -> scoped
         }
@@ -287,7 +290,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             val allowed = when (tab) {
                 "Collection" -> collections?.firstOrNull { it.id == collectionId }?.let { visibleCollection(it, scoped) }.orEmpty()
                 "Tag" -> tags?.firstOrNull { it.id == activeTagId }?.let { visibleCollection(it, scoped) }.orEmpty()
-                "Saved collection" -> savedRuleMedia(savedRules?.firstOrNull { it.id == savedRuleId }, scoped, tags, ZoneId.systemDefault())
+                "Saved collection" -> savedRuleMedia(savedRules?.firstOrNull { it.id == savedRuleId }, scoped, tags, ZoneId.systemDefault(), annotations)
                 "Smart collection" -> smartRule?.let { rule -> scoped.filter { matchesSmartRule(it, rule, smartToday, ZoneId.systemDefault()) } }.orEmpty()
                 else -> scoped
             }
@@ -479,10 +482,10 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     }
     val activeFilter = if (tab == "Favorites") MediaFilter.Favorites else filter
     val parsedSearch = remember(query) { parseMediaSearch(query) }
-    val filtered = remember(items, parsedSearch, activeFilter, favorites, album, tags, hidden, archived) {
+    val filtered = remember(items, parsedSearch, activeFilter, favorites, album, tags, hidden, archived, annotations) {
         val eligible = filterMedia(items, "", activeFilter, favorites, album)
         // Tags are deliberately not searchable in the hidden/archive views.
-        searchMedia(eligible, parsedSearch, if (tab == "Hidden media" || tab == "Archive") null else tags, ZoneId.systemDefault())
+        searchMedia(eligible, parsedSearch, if (tab == "Hidden media" || tab == "Archive") null else tags, ZoneId.systemDefault(), if (tab == "Hidden media" || tab == "Archive") null else annotations)
     }
     // The viewer, slideshow and timeline share the same ordering, including unknown dates.
     val visible = remember(filtered, timelineOrder) {
@@ -545,11 +548,25 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     // Do not retain contextual media panels across permission revisions or foreground changes.
     var viewerMenu by remember(current?.uri, revision, foreground) { mutableStateOf(false) }
     var viewerDetails by remember(current?.uri, revision, foreground) { mutableStateOf(false) }
+    annotationTarget?.let { entry ->
+        if (canActOnMedia() && annotations != null && entry.uri !in hidden && entry.uri !in archived && items.any { it == entry }) {
+            AnnotationDialog(entry, annotationFor(entry, annotations), onDismiss = { annotationTarget = null }, onSave = { rating, description ->
+                val next = if (canActOnMedia() && items.any { it == entry } && entry.uri !in hidden && entry.uri !in archived)
+                    annotations?.let { changeAnnotation(it, entry, rating, description) } else null
+                if (next != null) {
+                    annotationPrefs.edit { putStringSet("records", encodeAnnotations(next)) }
+                    annotations = next
+                    if (searchOpen || tab == "Saved collection") { selection = emptySet(); selectionMode = false; opened = null }
+                    true
+                } else false
+            })
+        } else SideEffect { annotationTarget = null }
+    }
     if (viewerDetails && ready && foreground) current?.let { entry ->
         AlertDialog(onDismissRequest = { viewerDetails = false }, title = { Text("Media details") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    mediaDetailRows(entry).forEach { (label, value) ->
+                    (mediaDetailRows(entry) + if (entry.uri !in hidden && entry.uri !in archived) annotationFor(entry, annotations)?.let { listOf("Local rating" to (if (it.rating == 0) "Unrated" else "${it.rating} / 5"), "Local description" to it.description) }.orEmpty() else emptyList()).forEach { (label, value) ->
                         Column {
                             Text(label, style = MaterialTheme.typography.labelMedium)
                             Text(value, style = MaterialTheme.typography.bodyLarge)
@@ -557,7 +574,9 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { viewerDetails = false }) { Text("Close") } })
+            confirmButton = { TextButton(onClick = { viewerDetails = false }) { Text("Close") } },
+            dismissButton = { if (canActOnMedia() && annotations != null && entry.uri !in hidden && entry.uri !in archived)
+                TextButton(onClick = { viewerDetails = false; slideshow = false; annotationTarget = entry }) { Text("Rating and description") } })
     }
     LaunchedEffect(slideshow, ready, foreground, current?.uri, visible, slideSeconds, editorUri, copyTargets, pendingShare) {
         if (!slideshow) return@LaunchedEffect
@@ -682,7 +701,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         query = ""; searchOpen = false; selection = emptySet(); selectionMode = false; libraryMenu = false; albumTrashPlan = null
         opened = null; editorUri = null; pendingShare = null; copyTargets = null; contextUri = null; contextDetailsUri = null; batchHideTargets = null
         collectionTargets = null; collectionCreate = false; collectionRename = null; collectionDelete = null
-        tagTargets = null; tagName = ""; searchHelp = false; activeTagId = null; comparison = null; savedRuleId = null
+        tagTargets = null; tagName = ""; searchHelp = false; activeTagId = null; comparison = null; savedRuleId = null; annotationTarget = null
     }
     fun back() {
         when {
@@ -761,6 +780,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                 Text("after:2026-01-01 — on or after this date")
                 Text("before:2027-01-01 — earlier than this date")
                 Text("minmb:10 — at least 10 MiB")
+                Text("rating:5 — exact local rating; 0 means unrated")
+                Text("description:\"Family trip\" — local description contains phrase")
                 Text("\"holiday photos\" — matching phrase")
             } }, confirmButton = { TextButton(onClick = { searchHelp = false }) { Text("Done") } })
     }
@@ -904,11 +925,12 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         visible.firstOrNull { it.uri == contextDetailsUri }?.let { detail ->
             AlertDialog(onDismissRequest = { contextDetailsUri = null }, title = { Text("Media details") },
                 text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    mediaDetailRows(detail).forEach { (label, value) ->
+                    (mediaDetailRows(detail) + if (detail.uri !in hidden && detail.uri !in archived) annotationFor(detail, annotations)?.let { listOf("Local rating" to (if (it.rating == 0) "Unrated" else "${it.rating} / 5"), "Local description" to it.description) }.orEmpty() else emptyList()).forEach { (label, value) ->
                         Text(label, style = MaterialTheme.typography.labelMedium)
                         Text(value, style = MaterialTheme.typography.bodyLarge)
                     }
-                } }, confirmButton = { TextButton(onClick = { contextDetailsUri = null }) { Text("Close") } })
+                } }, confirmButton = { TextButton(onClick = { contextDetailsUri = null }) { Text("Close") } },
+                dismissButton = { if (annotations != null && detail.uri !in hidden && detail.uri !in archived) TextButton(onClick = { contextDetailsUri = null; annotationTarget = detail }) { Text("Rating and description") } })
         }
     }
     batchHideTargets?.let { targets ->

@@ -32,6 +32,8 @@ internal fun parseMediaSearch(query: String): MediaSearch {
         when (key) {
             null -> Unit
             "tag" -> if (!validCollectionTitle(value)) return false
+            "rating" -> if (value.length != 1 || value[0] !in '0'..'5') return false
+            "description" -> if (value.length > MAX_SEARCH_LENGTH) return false
             "type" -> if (value.lowercase(Locale.ROOT) !in setOf("photo","video","gif","png","jpeg","jpg","webp","mp4","heic","heif")) return false
             "after", "before" -> if (!value.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")) || runCatching { LocalDate.parse(value) }.isFailure) return false
             "minmb" -> if (value.toLongOrNull()?.let { it in 0..1000000 } != true) return false
@@ -57,7 +59,7 @@ internal fun parseMediaSearch(query: String): MediaSearch {
 }
 
 /** The caller supplies only the current permission- and visibility-scoped snapshot. */
-internal fun searchMedia(items: List<MediaEntry>, search: MediaSearch, tags: List<VirtualCollection>?, zone: ZoneId): List<MediaEntry> {
+internal fun searchMedia(items: List<MediaEntry>, search: MediaSearch, tags: List<VirtualCollection>?, zone: ZoneId, annotations: Map<String, MediaAnnotation>? = null): List<MediaEntry> {
     if (search.error != null) return emptyList()
     if (search.terms.isEmpty()) return items
     // Never expose a tag from a stale/reused URI; only resolve tags explicitly requested.
@@ -69,6 +71,8 @@ internal fun searchMedia(items: List<MediaEntry>, search: MediaSearch, tags: Lis
             when (key) {
                 null -> entry.name.contains(value, true) || entry.album.contains(value, true)
                 "tag" -> entry.uri in matches[value.lowercase(Locale.ROOT)].orEmpty()
+                "rating" -> annotations != null && (annotationFor(entry, annotations)?.rating ?: 0) == value.toInt()
+                "description" -> annotationFor(entry, annotations)?.description?.contains(value, true) == true
                 "type" -> when (val type = value.lowercase(Locale.ROOT)) {
                     "photo" -> entry.mime.startsWith("image/")
                     "video" -> entry.video
