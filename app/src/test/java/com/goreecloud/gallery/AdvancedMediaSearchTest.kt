@@ -32,6 +32,22 @@ class AdvancedMediaSearchTest {
         assertEquals(tags,changeTag(tags,"FAMILY TRIP",listOf(a),true))
         assertEquals(emptyList<VirtualCollection>(),changeTag(tags,"Family trip",listOf(a),false))
     }
+    @Test fun tagQueriesRoundTripPunctuation() {
+        val label = "Family: \"trip\" \\ 2026"
+        val entry = item(1)
+        val tags = requireNotNull(changeTag(emptyList(), label, listOf(entry), true))
+        val query = parseMediaSearch(tagSearchQuery(label))
+        assertNull(query.error)
+        assertEquals(listOf(entry),searchMedia(listOf(entry),query,tags,zone))
+        val literal = item(2,name="Camera: summer.jpg")
+        assertEquals(listOf(literal),searchMedia(listOf(literal),parseMediaSearch("\"Camera: summer\""),emptyList(),zone))
+    }
+    @Test fun browserExcludesStaleAndHiddenOnlyTags() {
+        val a = item(1); val b = item(2)
+        val tags = requireNotNull(changeTag(requireNotNull(changeTag(emptyList(),"Visible",listOf(a),true)),"Hidden",listOf(b),true))
+        assertEquals(listOf("Visible" to 1),visibleTagCounts(tags,listOf(a)).map { it.first.title to it.second })
+        assertTrue(visibleTagCounts(tags,listOf(a.copy(bytes=123))).isEmpty())
+    }
     @Test fun tagCodecAndScope() {
         val a = item(1); val b = item(2)
         val tags = requireNotNull(changeTag(emptyList(),"Family",listOf(a,b),true))

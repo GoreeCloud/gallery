@@ -136,6 +136,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     var tags by remember { mutableStateOf(runCatching { decodeCollections(tagPrefs.getStringSet("records", emptySet())!!.toSet()) }.getOrNull()) }
     var tagTargets by remember(revision, foreground) { mutableStateOf<Set<String>?>(null) }
     var tagName by remember { mutableStateOf("") }
+    var activeTagId by remember { mutableStateOf<String?>(null) }
     var searchHelp by remember { mutableStateOf(false) }
     var collectionId by remember { mutableStateOf<String?>(null) }
     var smartRule by remember { mutableStateOf<SmartRule?>(null) }
@@ -256,10 +257,12 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     val ready = loadedRevision == revision && loadedAccess == (photos to videos)
     val allItems = if (ready) loadedItems else emptyList()
     val activeCollection = collections?.firstOrNull { it.id == collectionId }
-    val items = remember(allItems, hidden, archived, tab, activeCollection, smartRule, smartToday) {
+    val activeTag = tags?.firstOrNull { it.id == activeTagId }
+    val items = remember(allItems, hidden, archived, tab, activeCollection, activeTag, smartRule, smartToday) {
         val scoped = scopedCollection(allItems, hidden, archived, libraryScope(tab))
         when (tab) {
             "Collection" -> activeCollection?.let { visibleCollection(it, scoped) }.orEmpty()
+            "Tag" -> activeTag?.let { visibleCollection(it, scoped) }.orEmpty()
             "Smart collection" -> smartRule?.let { rule -> scoped.filter { matchesSmartRule(it, rule, smartToday, ZoneId.systemDefault()) } }.orEmpty()
             else -> scoped
         }
@@ -275,6 +278,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             val scoped = scopedCollection(fresh, hidden, archived, libraryScope(tab))
             val allowed = when (tab) {
                 "Collection" -> collections?.firstOrNull { it.id == collectionId }?.let { visibleCollection(it, scoped) }.orEmpty()
+                "Tag" -> tags?.firstOrNull { it.id == activeTagId }?.let { visibleCollection(it, scoped) }.orEmpty()
                 "Smart collection" -> smartRule?.let { rule -> scoped.filter { matchesSmartRule(it, rule, smartToday, ZoneId.systemDefault()) } }.orEmpty()
                 else -> scoped
             }
@@ -331,7 +335,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         tagPrefs.edit { putStringSet("records", encodeCollections(changed)) }
         tags = changed.sortedBy { it.title.lowercase(java.util.Locale.ROOT) }
         tagTargets = null; tagName = ""
-        if (searchOpen) { selection = emptySet(); selectionMode = false }
+        if (searchOpen || tab == "Tag") { selection = emptySet(); selectionMode = false; if (!add && tab == "Tag") opened = null }
     }
     fun saveCollections(next: List<VirtualCollection>): Boolean {
         if (collections == null || !foreground || !validCollections(next)) {
@@ -630,7 +634,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         query = ""; searchOpen = false; selection = emptySet(); selectionMode = false; libraryMenu = false; albumTrashPlan = null
         opened = null; editorUri = null; pendingShare = null; copyTargets = null; contextUri = null; contextDetailsUri = null; batchHideTargets = null
         collectionTargets = null; collectionCreate = false; collectionRename = null; collectionDelete = null
-        tagTargets = null; tagName = ""; searchHelp = false
+        tagTargets = null; tagName = ""; searchHelp = false; activeTagId = null
     }
     fun back() {
         when {
@@ -638,6 +642,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             selectionMode -> { selection = emptySet(); selectionMode = false; selectionMenu = false }
             searchOpen -> { searchOpen = false; query = "" }
             album != null -> album = null
+            tab == "Tag" -> navigate("Tags")
+            tab == "Tags" -> navigate("Settings")
             tab == "Smart collection" -> navigate("Smart collections")
             tab == "Smart collections" -> navigate("Albums")
             tab == "Collection" -> navigate("Collections")
@@ -869,9 +875,9 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         }
     }
     val viewerActive = current != null
-    val canSearch = !viewerActive && !selectionMode && tab != "Trash" && tab != "Settings" && tab != "Library storage" && tab != "Collections" && tab != "Smart collections" && (photos || videos)
-    val canSelect = canActOnMedia() && !viewerActive && visible.isNotEmpty() && (tab in listOf("Photos", "Favorites", "Hidden media", "Archive", "Collection", "Smart collection") || (tab == "Albums" && album != null))
-    val canBack = viewerActive || selectionMode || album != null || searchOpen || tab in listOf("Trash", "Hidden media", "Archive", "Library storage", "Collections", "Collection", "Smart collections", "Smart collection")
+    val canSearch = !viewerActive && !selectionMode && tab != "Trash" && tab != "Settings" && tab != "Library storage" && tab != "Collections" && tab != "Smart collections" && tab != "Tags" && (photos || videos)
+    val canSelect = canActOnMedia() && !viewerActive && visible.isNotEmpty() && (tab in listOf("Photos", "Favorites", "Hidden media", "Archive", "Collection", "Smart collection", "Tag") || (tab == "Albums" && album != null))
+    val canBack = viewerActive || selectionMode || album != null || searchOpen || tab in listOf("Trash", "Hidden media", "Archive", "Library storage", "Collections", "Collection", "Smart collections", "Smart collection", "Tags", "Tag")
     BackHandler(canBack || tab == "Settings") { back() }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -902,6 +908,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                             selectionMode -> "${selection.size} selected"
                             current != null -> if (current.video) "Video" else "Photo"
                             tab == "Smart collection" && smartRule != null -> smartRule!!.title
+                            tab == "Tag" && activeTag != null -> activeTag.title
                             tab == "Collection" && activeCollection != null -> activeCollection.title
                             albumTitle != null -> albumTitle
                             else -> tab
@@ -1111,6 +1118,9 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                         HorizontalDivider()
                     }
                 }
+            } else if (tab == "Tags") {
+                TagBrowser(tags, if (ready && foreground && !loading) items else emptyList(), ready && foreground && !loading,
+                    onOpen = { id -> navigate("Tag"); activeTagId = id })
             } else if (tab == "Smart collections") {
                 SmartCollectionsScreen(if (ready && foreground && !loading) items else emptyList(), ready && foreground && !loading,
                     smartToday, onOpen = { rule -> navigate("Smart collection"); smartRule = rule })
@@ -1135,6 +1145,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                     GallerySettingRow(GalleryGlyph.Grid, "Grid size", density.name, onClick = { libraryChoice = "Grid size" })
                     HorizontalDivider()
                     Text("Organization", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+                    GallerySettingRow(GalleryGlyph.Edit, "Tags", "Browse locally tagged media", onClick = { navigate("Tags") })
+                    HorizontalDivider()
                     GallerySettingRow(GalleryGlyph.Archive, "Archive", "Archived media, stored locally", onClick = { navigate("Archive") })
                     HorizontalDivider()
                     GallerySettingRow(GalleryGlyph.Hide, "Hidden media", "Hidden in Gallery only — not encrypted", onClick = { navigate("Hidden media") })
@@ -1222,6 +1234,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                     if (visible.isEmpty() && !loading && ready) {
                         if (parsedSearch.error != null) {
                             GalleryEmpty("Check search filters", parsedSearch.error ?: "Invalid search", Modifier.weight(1f), glyph = GalleryGlyph.Search)
+                        } else if (tab == "Tag" && query.isBlank()) {
+                            GalleryEmpty("No accessible tagged media", "Tag only appears for currently visible matching files. Add tags from media actions.", Modifier.weight(1f), glyph = GalleryGlyph.Edit)
                         } else if (tab == "Smart collection" && query.isBlank()) {
                             GalleryEmpty("No matching media", "Media matching this rule will appear automatically. Hidden and archived items are excluded.", Modifier.weight(1f))
                         } else if (tab == "Collection" && query.isBlank()) {

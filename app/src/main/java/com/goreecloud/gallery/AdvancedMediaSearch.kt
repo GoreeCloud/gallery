@@ -19,11 +19,13 @@ internal fun parseMediaSearch(query: String): MediaSearch {
     var offset = 0
     val token = StringBuilder()
     var quoted = false
+    var colonPosition = -1
     fun finish(): Boolean {
         if (token.isEmpty()) return true
         val text = token.toString()
         token.clear()
-        val colon = text.indexOf(':')
+        val colon = colonPosition
+        colonPosition = -1
         val key = if (colon >= 0) text.substring(0, colon).lowercase(Locale.ROOT) else null
         val value = if (colon >= 0) text.substring(colon + 1) else text
         if (value.isBlank()) return false
@@ -41,7 +43,9 @@ internal fun parseMediaSearch(query: String): MediaSearch {
     while (offset < query.length) {
         val ch = query[offset++]
         when {
+            ch == '\\' && offset < query.length && (query[offset] == '"' || query[offset] == '\\') -> token.append(query[offset++])
             ch == '"' -> quoted = !quoted
+            ch == ':' && !quoted && colonPosition == -1 -> { colonPosition = token.length; token.append(ch) }
             ch.isWhitespace() && !quoted -> if (!finish()) return invalid("Check the search filters or number of terms.")
             ch.isISOControl() -> return invalid("Unsupported search character.")
             else -> token.append(ch)
@@ -97,4 +101,19 @@ internal fun changeTag(tags: List<VirtualCollection>, title: String, entries: Li
     }
     val result = (tags.filterNot { it.id == updated.id } + updated).filter { it.members.isNotEmpty() }
     return result.takeIf { validCollections(it) }
+}
+
+/** Produce an exact tag query even for quotes, colons, spaces or backslashes in the label. */
+internal fun tagSearchQuery(title: String): String = "tag:\"" + title.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
+/** Only tags with at least one currently visible reference enter the browser. */
+internal fun visibleTagCounts(tags: List<VirtualCollection>, visible: List<MediaEntry>): List<Pair<VirtualCollection, Int>> {
+    val entries = visible.associateBy { it.uri }
+    val fingerprints = mutableMapOf<String, String>()
+    return tags.mapNotNull { tag ->
+        val count = tag.members.count { (uri, expected) ->
+            entries[uri]?.let { fingerprints.getOrPut(uri) { collectionIdentity(it) } == expected } == true
+        }
+        if (count > 0) tag to count else null
+    }.sortedBy { it.first.title.lowercase(Locale.ROOT) }
 }
