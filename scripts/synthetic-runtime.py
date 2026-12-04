@@ -186,7 +186,22 @@ def main(apk):
         except RuntimeError:
             print("Platform diagnostic", [(n.get("package"),n.get("text"),n.get("content-desc"),n.get("resource-id")) for n in ui() if n.get("text") or n.get("content-desc")], flush=True)
             raise
-    platform_tap(controllers, {"select photos and videos","select photos","select photos and videos to share","select photos and videos to allow"})
+    # Observed API36 permission-controller label and resource id in run 47424925738.
+    def limited_consent():
+        nodes = [n for n in ui() if n.get("package") in controllers and
+                 n.get("resource-id","").endswith(":id/permission_allow_selected_button") and
+                 n.get("clickable") == "true" and (n.get("text") or "").strip().lower() in
+                 {"allow limited access","select photos and videos","select photos","select photos and videos to share","select photos and videos to allow"}]
+        if len(nodes) != 1:
+            return False
+        x,y = point(nodes[0])
+        adb("shell","input","tap",str(x),str(y))
+        return True
+    try:
+        wait_for(limited_consent, "explicit limited-access permission button", 35)
+    except RuntimeError:
+        print("Limited permission diagnostic", [(n.get("package"),n.get("text"),n.get("resource-id"),n.get("clickable")) for n in ui() if n.get("text")], flush=True)
+        raise
     guard()
     require(inventory("images") == sorted(NAMES) and inventory("video") == [], "Unexpected picker inventory")
     def select_one_fixture():
