@@ -460,7 +460,70 @@ def main(apk):
         require(adb("shell","sha256sum",FOLDER+"/"+name).split()[0] == expected, "Synthetic file changed")
     require(inventory("images") == sorted((*NAMES,extra)) and inventory("video") == [], "Unexpected final inventory")
     print("PASS saved rule create/edit/restart/delete and original integrity", flush=True)
-    print("PASS all three synthetic hashes; no media deletion", flush=True)
+    # Recovery test is intentionally separate from the annotation candidate.
+    # All files are known synthetic fixtures; never issue permanent delete or shell mutations.
+    guard()
+    require(inventory("images") == sorted((*NAMES,extra)) and inventory("video") == [], "Unexpected recovery inventory")
+    for name, expected in hashes.items():
+        require(adb("shell","sha256sum",FOLDER+"/"+name).split()[0] == expected, "Unexpected fixture bytes")
+    tap("Photos")
+    locate(NAMES[0]); locate(NAMES[1]); locate(extra)
+    providers = {"com.android.providers.media.module", "com.google.android.providers.media.module",
+                 "com.android.providers.media", "com.google.android.providers.media"}
+    def system_choice(action, click=False):
+        nodes = ui()
+        relevant = [n for n in nodes if n.get("package") in providers]
+        labels = [(n.get("text") or "").strip().lower() for n in relevant]
+        # Require a provider-owned confirmation, the actual app label, and the intended verb.
+        if not any("goreecloud gallery" in label for label in labels):
+            return False
+        if not any(action in label for label in labels):
+            return False
+        permitted = {"trash": {"move to trash", "allow"}, "restore": {"restore", "allow"}}[action]
+        buttons = [n for n in relevant if n.get("clickable") == "true" and (n.get("text") or "").strip().lower() in permitted]
+        if len(buttons) != 1:
+            return False
+        if click:
+            x,y = point(buttons[0])
+            adb("shell","input","tap",str(x),str(y))
+        return True
+    def consent(action, click=False):
+        try:
+            wait_for(lambda: system_choice(action, click), "Android " + action + " confirmation", 35)
+        except RuntimeError:
+            print("Synthetic confirmation diagnostic", [(n.get("package"),n.get("text")) for n in ui() if n.get("text")], flush=True)
+            raise
+    long_press(NAMES[0])
+    tap("Move to trash")
+    consent("trash")
+    back()
+    locate(NAMES[0]); locate(NAMES[1]); locate(extra)
+    require(inventory("images") == sorted((*NAMES,extra)), "Cancellation changed inventory")
+    require(adb("shell","sha256sum",FOLDER+"/"+NAMES[0]).split()[0] == hashes[NAMES[0]], "Cancellation changed original")
+    print("PASS cancelled system trash request", flush=True)
+    guard()
+    long_press(NAMES[0])
+    tap("Move to trash")
+    consent("trash", click=True)
+    locate(NAMES[1]); locate(extra)
+    absent(NAMES[0], NAMES[1])
+    tap("Library actions")
+    tap("Recently deleted")
+    locate(NAMES[0])
+    absent(NAMES[1], NAMES[0])
+    absent(extra, NAMES[0])
+    require(len(find(ui(),"Restore")) == 1, "Unexpected recovery rows")
+    guard()
+    tap("Restore")
+    consent("restore", click=True)
+    locate("No accessible trashed media.")
+    tap("Photos")
+    locate(NAMES[0]); locate(NAMES[1]); locate(extra)
+    wait_for(lambda: inventory("images") == sorted((*NAMES,extra)), "restored original inventory", 60)
+    require(inventory("video") == [], "Unexpected video inventory")
+    for name, expected in hashes.items():
+        require(adb("shell","sha256sum",FOLDER+"/"+name).split()[0] == expected, "Restored fixture differs")
+    print("PASS actual Android trash/restore and all original hashes; no permanent deletion", flush=True)
 
 if __name__ == "__main__":
     require(len(sys.argv) == 2 and Path(sys.argv[1]).is_file(), "Usage: synthetic-runtime.py APK")
