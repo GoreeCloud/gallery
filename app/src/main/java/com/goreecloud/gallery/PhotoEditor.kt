@@ -18,6 +18,9 @@ import android.provider.MediaStore
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.window.Dialog
@@ -224,6 +227,7 @@ fun PhotoEditor(entry: MediaEntry, onClose: () -> Unit, onSaved: () -> Unit) {
                         TextButton(enabled = !saving && (showOriginal || spec != EditSpec()), onClick = {
                             finishGesture(); showOriginal = !showOriginal
                         }) { Text(if (showOriginal) "Edited" else "Original") }
+                        TextButton(enabled = canEdit && spec != EditSpec(), onClick = { edit(EditSpec()) }) { Text("Reset") }
                     }
                     GoreeCloudExpressiveTheme(darkTheme = true) {
                         Box(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
@@ -236,15 +240,7 @@ fun PhotoEditor(entry: MediaEntry, onClose: () -> Unit, onSaved: () -> Unit) {
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp)) }
                     if (showOriginal) Text("Original · editing paused", style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        listOf("Adjust", "Crop", "Filters").forEach { name ->
-                            TextButton(enabled = canEdit, onClick = { finishGesture(); tool = name },
-                                colors = ButtonDefaults.textButtonColors(contentColor = if (tool == name) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)) {
-                                Text(name, style = MaterialTheme.typography.titleSmall)
-                            }
-                        }
-                        TextButton(enabled = canEdit && spec != EditSpec(), onClick = { edit(EditSpec()) }) { Text("Reset") }
-                    }
+                    GalleryEditorModes(tool, canEdit) { name -> finishGesture(); tool = name }
                     HorizontalDivider()
                     key(tool) {
                         Column(Modifier.fillMaxWidth().heightIn(max = controlHeight).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
@@ -290,9 +286,19 @@ fun PhotoEditor(entry: MediaEntry, onClose: () -> Unit, onSaved: () -> Unit) {
                                         CropEdgeSlider("Bottom", spec.freeform.bottom, 100 - spec.freeform.top - 10, canEdit, ::finishGesture) { edit(history.current.copy(freeform = history.current.freeform.copy(bottom = it)), "bottom") }
                                     }
                                 }
-                                "Filters" -> PhotoFilter.entries.forEach { preset ->
-                                    GallerySettingRow(GalleryGlyph.Edit, preset.label, if (preset.matches(spec)) "Selected" else "Apply filter",
-                                        enabled = canEdit, onClick = { edit(preset.applyTo(history.current)) })
+                                "Filters" -> Column(Modifier.selectableGroup()) {
+                                    PhotoFilter.entries.forEach { preset ->
+                                        val chosen = preset.matches(spec)
+                                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+                                            selected = chosen, enabled = canEdit, role = Role.RadioButton,
+                                            onClick = { edit(preset.applyTo(history.current)) }).padding(vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            RadioButton(selected = chosen, onClick = null, enabled = canEdit)
+                                            Text(preset.label, style = MaterialTheme.typography.bodyLarge,
+                                                color = if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                                        }
+                                    }
                                 }
                             }
                         }

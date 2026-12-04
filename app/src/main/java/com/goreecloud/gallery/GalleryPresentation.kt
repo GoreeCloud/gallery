@@ -29,7 +29,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-internal enum class GalleryGlyph { Photos, Favorite, More, Back, Next, Search, Close, Grid, Share, Edit, Shield, Settings, Play }
+internal enum class GalleryGlyph { Photos, Favorite, More, Back, Next, Search, Close, Grid, Share, Edit, Shield, Settings, Play, Duplicates, ClearFavorite, Adjust, Crop, Filters, Chevron }
 
 internal fun galleryDayLabel(day: LocalDate?, today: LocalDate = LocalDate.now()): String = when (day) {
     null -> "Unknown date"
@@ -43,6 +43,12 @@ internal fun galleryDayLabel(day: LocalDate?, today: LocalDate = LocalDate.now()
 internal fun GalleryIcon(glyph: GalleryGlyph, modifier: Modifier = Modifier, tint: Color = LocalContentColor.current) {
     val resource = when (glyph) {
         GalleryGlyph.Favorite -> R.drawable.gallery_nav_favorites
+        GalleryGlyph.Duplicates -> R.drawable.gallery_glyph_duplicates
+        GalleryGlyph.ClearFavorite -> R.drawable.gallery_glyph_clear_favorite
+        GalleryGlyph.Adjust -> R.drawable.gallery_glyph_adjust
+        GalleryGlyph.Crop -> R.drawable.gallery_glyph_crop
+        GalleryGlyph.Filters -> R.drawable.gallery_glyph_filters
+        GalleryGlyph.Chevron -> R.drawable.gc_glyph_chevron_right
         GalleryGlyph.More -> R.drawable.gc_glyph_more
         GalleryGlyph.Back -> R.drawable.gc_glyph_arrow_left
         GalleryGlyph.Next -> R.drawable.gc_glyph_arrow_right
@@ -130,7 +136,7 @@ internal fun GalleryNavigation(tab: String, onNavigate: (String) -> Unit) {
     }
 }
 @Composable
-internal fun GallerySettingRow(glyph: GalleryGlyph, title: String, subtitle: String, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun GallerySettingRow(glyph: GalleryGlyph, title: String, subtitle: String, enabled: Boolean = true, opensDetail: Boolean = true, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         GalleryIcon(glyph, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -138,7 +144,7 @@ internal fun GallerySettingRow(glyph: GalleryGlyph, title: String, subtitle: Str
             Text(title, style = MaterialTheme.typography.titleMedium, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        GalleryIcon(GalleryGlyph.Next, Modifier.size(18.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+        if (opensDetail) GalleryIcon(GalleryGlyph.Chevron, Modifier.size(18.dp), MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 @Composable
@@ -149,6 +155,31 @@ internal fun GalleryEmpty(title: String, message: String, modifier: Modifier = M
             Text(title, style = MaterialTheme.typography.titleLarge)
             Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+    }
+}
+
+/** A selected editor mode is a tab, not an ordinary one-shot action. */
+@Composable
+internal fun GalleryEditorModes(active: String, enabled: Boolean, onSelect: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().selectableGroup()) {
+        listOf("Adjust" to GalleryGlyph.Adjust, "Crop" to GalleryGlyph.Crop, "Filters" to GalleryGlyph.Filters).forEach { (name, glyph) ->
+            val chosen = active == name
+            val tint = when {
+                !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                chosen -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            Column(Modifier.weight(1f).heightIn(min = 56.dp).selectable(
+                selected = chosen, enabled = enabled, role = Role.Tab, onClick = { onSelect(name) })
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
+                GalleryIcon(glyph, tint = tint)
+                Text(name, color = tint, style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
         }
     }
 }

@@ -18,6 +18,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import android.graphics.drawable.ColorDrawable
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -63,22 +65,40 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     private var revision by mutableIntStateOf(0)
     private var foreground by mutableStateOf(false)
+    private var barCanvas: Int? = null
+    private var lightBarCanvas = true
+
+    private fun applyGallerySystemBars() {
+        val canvas = barCanvas ?: return
+        // The app owns a solid canvas and reserves the real system insets.
+        // Avoid a second platform scrim over the protected three-button area.
+        window.setBackgroundDrawable(ColorDrawable(canvas))
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = lightBarCanvas
+            isAppearanceLightNavigationBars = lightBarCanvas
+        }
+    }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyGallerySystemBars()
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Match system icon contrast to the same light/dark preference as the shared theme.
         enableEdgeToEdge()
         setContent {
             GoreeCloudExpressiveTheme {
-                val lightCanvas = MaterialTheme.colorScheme.background.luminance() > 0.5f
+                val canvas = MaterialTheme.colorScheme.background
                 SideEffect {
-                    WindowCompat.getInsetsController(window, window.decorView).apply {
-                        isAppearanceLightStatusBars = lightCanvas
-                        isAppearanceLightNavigationBars = lightCanvas
-                    }
-                    if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = true
+                    barCanvas = canvas.toArgb()
+                    lightBarCanvas = canvas.luminance() > 0.5f
+                    applyGallerySystemBars()
                 }
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    Gallery(revision, foreground) { revision++ }
+                Surface(Modifier.fillMaxSize(), color = canvas) {
+                    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+                        Gallery(revision, foreground) { revision++ }
+                    }
                 }
             }
         }
@@ -128,6 +148,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     var selectionMenu by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
     var libraryMenu by remember { mutableStateOf(false) }
+    var clearFavoritesConfirm by remember { mutableStateOf(false) }
     val galleryScope = rememberCoroutineScope()
     var trashEntries by remember { mutableStateOf(emptyList<MediaEntry>()) }
     var trashRevision by remember { mutableIntStateOf(-1) }
@@ -367,6 +388,16 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             tab == "Trash" || tab == "Privacy" -> navigate("Photos")
         }
     }
+    if (clearFavoritesConfirm && foreground && tab == "Privacy") {
+        AlertDialog(onDismissRequest = { clearFavoritesConfirm = false },
+            title = { Text("Clear favorites?") },
+            text = { Text("Remove all local favorite marks. Your photos and videos stay unchanged.") },
+            confirmButton = { TextButton(onClick = {
+                favorites = emptySet(); prefs.edit { remove("favorites") }; clearFavoritesConfirm = false
+            }) { Text("Clear favorites") } },
+            dismissButton = { TextButton(onClick = { clearFavoritesConfirm = false }) { Text("Cancel") } })
+    }
+    LaunchedEffect(tab, foreground) { if (tab != "Privacy" || !foreground) clearFavoritesConfirm = false }
     val viewerActive = current != null
     val canSearch = !viewerActive && selection.isEmpty() && tab != "Trash" && tab != "Privacy" && (photos || videos)
     val canBack = viewerActive || selection.isNotEmpty() || album != null || searchOpen || tab == "Trash" || tab == "Privacy"
@@ -556,11 +587,11 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                         when { partial -> "Selected or mixed access"; photos || videos -> "Granted"; else -> "Not granted" },
                         onClick = { request.launch(activity.permissions()) })
                     HorizontalDivider()
-                    GallerySettingRow(GalleryGlyph.Search, "Exact duplicates", "Read-only local review",
+                    GallerySettingRow(GalleryGlyph.Duplicates, "Exact duplicates", "Read-only local review",
                         enabled = ready && foreground && !copyBusy && items.isNotEmpty(), onClick = { duplicatesOpen = true })
                     HorizontalDivider()
-                    GallerySettingRow(GalleryGlyph.Favorite, "Clear favorites", "Removes local favorites, not photos",
-                        onClick = { favorites = emptySet(); prefs.edit { remove("favorites") } })
+                    GallerySettingRow(GalleryGlyph.ClearFavorite, "Clear favorites", "Removes local favorites, not photos",
+                        enabled = favorites.isNotEmpty(), opensDetail = false, onClick = { clearFavoritesConfirm = true })
                     HorizontalDivider()
                     GallerySettingRow(GalleryGlyph.Settings, "Android app settings", "Permissions and system controls",
                         onClick = { activity.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ("package:" + activity.packageName).toUri())) })
