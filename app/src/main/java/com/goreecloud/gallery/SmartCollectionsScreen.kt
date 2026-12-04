@@ -27,7 +27,7 @@ internal fun SmartCollectionsScreen(visible: List<MediaEntry>, ready: Boolean, t
             HorizontalDivider()
         }
         items(SmartRule.entries, key = { it.name }) { rule ->
-            GallerySettingRow(rule.glyph, rule.title, (counts?.get(rule)?.let { "$it items · " } ?: "") + rule.explanation,
+            GallerySettingRow(rule.glyph, rule.title, (counts?.get(rule)?.let { galleryItemCount(it) + " · " } ?: "") + rule.explanation,
                 enabled = ready, onClick = { onOpen(rule) })
             HorizontalDivider()
         }

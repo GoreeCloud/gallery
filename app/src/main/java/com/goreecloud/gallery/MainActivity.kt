@@ -169,7 +169,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     var copyResult by remember { mutableStateOf<String?>(null) }
     var selectionMenu by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
-    var libraryMenu by remember { mutableStateOf(false) }
+    var libraryMenu by remember(tab, foreground) { mutableStateOf(false) }
+    var libraryChoice by remember(tab, foreground) { mutableStateOf<String?>(null) }
     var clearFavoritesConfirm by remember { mutableStateOf(false) }
     var cornersOpen by remember { mutableStateOf(false) }
     var photoCorners by remember { mutableStateOf(photoCornersFromPreference(prefs.getString("photoCorners", null))) }
@@ -705,7 +706,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             title = { Text("Photo corners") },
             text = {
                 Column {
-                    Text("Choose the thumbnail shape on the Photos tab. Original files are unchanged.")
+                    Text("Choose the thumbnail shape throughout Gallery. Original files are unchanged.")
                     PhotoCorners.entries.forEach { option ->
                         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
                             photoCorners = option; prefs.edit { putString("photoCorners", option.name) }; cornersOpen = false
@@ -719,6 +720,18 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                 }
             },
             confirmButton = { TextButton(onClick = { cornersOpen = false }) { Text("Done") } })
+    }
+    if (libraryChoice != null && foreground) {
+        val grid = libraryChoice == "Grid size"
+        val types = listOf(MediaFilter.All, MediaFilter.Photos, MediaFilter.Videos)
+        val choices = if (grid) GridDensity.entries.map { it.name } else types.map { it.name }
+        GalleryChoiceDialog(requireNotNull(libraryChoice), choices,
+            if (grid) density.ordinal else types.indexOf(filter),
+            onDismiss = { libraryChoice = null }, onSelect = { index ->
+                if (grid) { density = GridDensity.entries[index]; prefs.edit { putString("density", density.name) } }
+                else { filter = types[index] }
+                libraryChoice = null
+            })
     }
     if (appearanceChoice != null && tab == "Settings" && foreground) {
         val spacing = appearanceChoice == "Photo spacing"
@@ -812,7 +825,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                     Column(Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 2.dp)) {
                         Text(when {
                             selectionMode -> "${selection.size} selected"
-                            current != null -> current.name
+                            current != null -> if (current.video) "Video" else "Photo"
                             tab == "Smart collection" && smartRule != null -> smartRule!!.title
                             tab == "Collection" && activeCollection != null -> activeCollection.title
                             albumTitle != null -> albumTitle
@@ -861,32 +874,26 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                     } else if (!viewerActive) {
                         if (canSelect) TextButton(onClick = { selectionMode = true; selection = emptySet() }) { Text("Select") }
                         if (canSearch) GalleryIconButton(GalleryGlyph.Search, "Search", onClick = { searchOpen = true })
-                        Box {
+                        if (tab != "Settings") Box {
                             GalleryIconButton(GalleryGlyph.More, "Library actions", onClick = { libraryMenu = true })
                             DropdownMenu(expanded = libraryMenu, onDismissRequest = { libraryMenu = false }) {
-                                DropdownMenuItem(text = { Text("Refresh") }, onClick = { libraryMenu = false; refresh() })
-                                if (canSearch && tab != "Favorites" && (tab != "Albums" || album != null))
-                                    listOf(MediaFilter.All, MediaFilter.Photos, MediaFilter.Videos).forEach { f ->
-                                        DropdownMenuItem(text = { Text(if (filter == f) f.name + " (selected)" else f.name) },
-                                            onClick = { filter = f; libraryMenu = false })
-                                    }
                                 if (canSearch && (tab != "Albums" || album != null)) {
+                                    Text(galleryItemCount(visible.size), style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                                    if (tab != "Favorites")
+                                        DropdownMenuItem(text = { Text("Media type") }, leadingIcon = { GalleryIcon(GalleryGlyph.Filters) },
+                                            trailingIcon = { Text(filter.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                            onClick = { libraryMenu = false; libraryChoice = "Media type" })
+                                    DropdownMenuItem(text = { Text("Grid size") }, leadingIcon = { GalleryIcon(GalleryGlyph.Grid) },
+                                        trailingIcon = { Text(density.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                        onClick = { libraryMenu = false; libraryChoice = "Grid size" })
                                     HorizontalDivider()
-                                    DropdownMenuItem(text = { Text("${visible.size} items" + if (filter != MediaFilter.All && tab != "Favorites") " · " + filter.name else "") }, enabled = false, onClick = {})
-                                    GridDensity.entries.forEach { option ->
-                                        DropdownMenuItem(text = { Text("Grid: " + option.name + if (option == density) " (selected)" else "") },
-                                            onClick = {
-                                                density = option
-                                                prefs.edit { putString("density", option.name) }
-                                                libraryMenu = false
-                                            })
-                                    }
                                 }
+                                DropdownMenuItem(text = { Text("Refresh") }, onClick = { libraryMenu = false; refresh() })
                                 if (partial) DropdownMenuItem(text = { Text("Change selected media") },
-                                    onClick = { libraryMenu = false; request.launch(activity.permissions()) })
-                                HorizontalDivider()
+                                    leadingIcon = { GalleryIcon(GalleryGlyph.Shield) }, onClick = { libraryMenu = false; request.launch(activity.permissions()) })
                                 if (Build.VERSION.SDK_INT >= 30 && tab != "Trash")
-                                    DropdownMenuItem(text = { Text("Recently deleted") }, onClick = { navigate("Trash") })
+                                    DropdownMenuItem(text = { Text("Recently deleted") }, leadingIcon = { GalleryIcon(GalleryGlyph.Trash) }, onClick = { navigate("Trash") })
                                 if (tab == "Albums" && album != null && Build.VERSION.SDK_INT >= 30) {
                                     val key = album
                                     DropdownMenuItem(text = { Text("Delete album…", color = if (albumTrashAvailable) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) },
@@ -899,8 +906,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                                     })
                                     DropdownMenuItem(text = { Text("Delete collection…") }, onClick = { libraryMenu = false; collectionDelete = activeCollection.id })
                                 }
-                                if (tab != "Settings")
-                                    DropdownMenuItem(text = { Text("Settings") }, onClick = { navigate("Settings") })
+                                if (tab !in galleryDestinations)
+                                    DropdownMenuItem(text = { Text("Settings") }, leadingIcon = { GalleryIcon(GalleryGlyph.Settings) }, onClick = { navigate("Settings") })
                             }
                         }
                     }
@@ -1029,7 +1036,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                 SmartCollectionsScreen(if (ready && foreground && !loading) items else emptyList(), ready && foreground && !loading,
                     smartToday, onOpen = { rule -> navigate("Smart collection"); smartRule = rule })
             } else if (tab == "Collections") {
-                CollectionLibraryScreen(collections, if (ready && foreground) items else emptyList(),
+                CollectionLibraryScreen(collections, if (ready && foreground) items else emptyList(), photoCorners.radiusDp,
                     onCreate = { collectionName = ""; collectionCreate = true },
                     onOpen = { id -> navigate("Collection"); collectionId = id },
                     onRename = { value -> collectionName = value.title; collectionRename = value.id },
@@ -1046,6 +1053,9 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                     HorizontalDivider()
                     GallerySettingRow(GalleryGlyph.Sort, "Timeline order", timelineOrder.label, onClick = { appearanceChoice = "Timeline order" })
                     HorizontalDivider()
+                    GallerySettingRow(GalleryGlyph.Grid, "Grid size", density.name, onClick = { libraryChoice = "Grid size" })
+                    HorizontalDivider()
+                    Text("Organization", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
                     GallerySettingRow(GalleryGlyph.Archive, "Archive", "Archived media, stored locally", onClick = { navigate("Archive") })
                     HorizontalDivider()
                     GallerySettingRow(GalleryGlyph.Hide, "Hidden media", "Hidden in Gallery only — not encrypted", onClick = { navigate("Hidden media") })
@@ -1055,9 +1065,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                         HorizontalDivider()
                     }
                     Text("On this device", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
-                    Text("No account, internet permission, analytics or automatic uploads. Original sharing may include location metadata.",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(16.dp))
+                    Text("Local only. No account, network access or analytics. Sharing originals may include location metadata.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
                     GallerySettingRow(GalleryGlyph.Shield, "Media access",
                         when { partial -> "Selected or mixed access"; photos || videos -> "Granted"; else -> "Not granted" },
                         onClick = { request.launch(activity.permissions()) })
@@ -1090,15 +1099,13 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                 if (loading || !ready) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (tab == "Hidden media") Text("Hidden in Gallery only. Other apps may still show these files.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                 if (tab == "Albums" && album == null) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        GalleryIcon(GalleryGlyph.Collection)
-                        Spacer(Modifier.width(12.dp))
-                        Text("Collections", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                        TextButton(onClick = { navigate("Collections") }) { Text("Open") }
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        GallerySettingRow(GalleryGlyph.Collection, "Collections", "Your custom albums", onClick = { navigate("Collections") })
                     }
                     HorizontalDivider()
-                    GallerySettingRow(GalleryGlyph.Grid, "Smart collections", "Automatically organized using local media metadata",
-                        onClick = { navigate("Smart collections") })
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        GallerySettingRow(GalleryGlyph.Grid, "Smart collections", "Automatic media groups", onClick = { navigate("Smart collections") })
+                    }
                     HorizontalDivider()
                     val groups = remember(visible) { groupAlbums(visible) }
                     if (groups.isEmpty() && !loading && ready) GalleryEmpty("No albums", "Albums appear when media is available.", Modifier.weight(1f))
@@ -1107,12 +1114,12 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         items(groups, key = { it.key }) { group ->
                             Column(Modifier.clickable(onClickLabel = "Open album") { album = group.key; query = ""; searchOpen = false }) {
-                                Thumbnail(group.entries.first(), Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(6.dp)), foreground)
+                                Thumbnail(group.entries.first(), Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(photoCorners.radiusDp.dp)), foreground)
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f).padding(top = 5.dp)) {
                                         Text(group.title, style = MaterialTheme.typography.titleMedium,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text("${group.entries.size} items", style = MaterialTheme.typography.labelMedium,
+                                        Text(galleryItemCount(group.entries.size), style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     if (Build.VERSION.SDK_INT >= 30) {
@@ -1151,7 +1158,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                         } else GalleryEmpty("No matching media", "Try another filter or search.", Modifier.weight(1f))
                     }
                     val days = remember(filtered, timelineOrder) { orderedMediaDays(groupByDay(filtered, ZoneId.systemDefault()), timelineOrder) }
-                    val gap = if (tab == "Photos") photoSpacing.gapDp.dp else 3.dp
+                    val gap = photoSpacing.gapDp.dp
                     if (days.isNotEmpty()) LazyVerticalGrid(GridCells.Adaptive(density.cellDp.dp), Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = gap, vertical = 1.dp),
                         verticalArrangement = Arrangement.spacedBy(gap), horizontalArrangement = Arrangement.spacedBy(gap)) {
@@ -1163,7 +1170,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                             }
                         items(day.entries, key = { it.uri }) { entry ->
                             Box(Modifier.aspectRatio(1f)
-                                .clip(RoundedCornerShape((if (tab == "Photos") photoCorners.radiusDp else 0).dp))
+                                .clip(RoundedCornerShape(photoCorners.radiusDp.dp))
                                 .semantics { selected = entry.uri in selection }
                                 .combinedClickable(onClick = { if (!selectionMode) opened = entry.uri else selectItem(entry.uri) },
                                     onLongClickLabel = "Media actions", onLongClick = {
