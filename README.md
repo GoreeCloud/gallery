@@ -44,8 +44,11 @@ Albums and recoverable trash use flat, lazy thumbnail rows without card wrappers
 ### Official icon integration (0.1.10-dev)
 Approved Mosaic Stack source is pinned to brand-assets commit cf65a324f80e5178c08a2be49817f8d9a3c90e48. Native legacy and adaptive vector resources use the original geometry and colors; adaptive foreground is centered and uniformly scaled to stay within a conservative 66dp safe circle. Source integrity checks and exact PR #11 hosted build/test/lint passed ([run 47374572122](https://github.com/GoreeCloud/gallery/actions/runs/47374572122)); actual launcher rendering and APK inspection are separate gates. No external artwork rights are granted.
 
-### Immersive viewer refinement (0.1.11-dev candidate)
-Media details move into an explicit scrollable dialog. Share and Edit remain immediately accessible; album copying, system-confirmed trash, and slideshow controls move into More. Stop slideshow remains directly visible. The details and menu reset on media, permission revision and foreground changes; missing capture dates, dimensions and byte counts are shown as unavailable rather than misleading values. No new metadata extraction or media access. Visual and device acceptance remain pending.
+### Immersive viewer refinement (0.1.11-dev)
+Media details move into an explicit scrollable dialog. Share and Edit remain immediately accessible; album copying, system-confirmed trash, and slideshow controls move into More. Stop slideshow remains directly visible. The details and menu reset on media, permission revision and foreground changes; missing capture dates, dimensions and byte counts are shown as unavailable rather than misleading values. No new metadata extraction or media access. Exact PR #12 hosted build/test/lint passed (run 47375439031). Visual and device acceptance remain pending.
+
+### Reliability and privacy (0.1.12-dev candidate)
+A slider returned to its initial value restores the exact prior undo/redo history, even at the 50-step limit or after undo. A continued gesture across its starting value remains a single undo slot. Legacy Android full backup is explicitly disabled alongside existing Android 12+ data extraction exclusions. Replace lint-reported equivalent URI, preference and bitmap calls with existing AndroidX KTX helpers; no added dependencies or permissions. Native CI and device acceptance pending.
 
 ## Development records
 - [Changelogs](docs/CHANGELOGS.md)
