@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.util.Size
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -62,6 +63,8 @@ class MainActivity : ComponentActivity() {
     private var foreground by mutableStateOf(false)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Match system icon contrast to the same light/dark preference as the shared theme.
+        enableEdgeToEdge()
         setContent { GoreeCloudExpressiveTheme { Gallery(revision, foreground) { revision++ } } }
     }
     override fun onResume() { super.onResume(); revision++; foreground = true }
@@ -665,11 +668,14 @@ private fun Viewer(entry: MediaEntry, foreground: Boolean, modifier: Modifier) {
             offset = Offset((offset.x + pan.x).coerceIn(-maxX, maxX), (offset.y + pan.y).coerceIn(-maxY, maxY))
         }
         Column(modifier.fillMaxWidth()) {
-            Box(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-                .onSizeChanged { viewport = it }.transformable(transforms), contentAlignment = Alignment.Center) {
-                bitmap?.let { Image(it.asImageBitmap(), entry.name,
-                    Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
-                    contentScale = ContentScale.Fit) } ?: Text("Preview unavailable or loading")
+            GoreeCloudExpressiveTheme(darkTheme = true) {
+                Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(0.dp))
+                    .background(MaterialTheme.colorScheme.background)
+                    .onSizeChanged { viewport = it }.transformable(transforms), contentAlignment = Alignment.Center) {
+                    bitmap?.let { Image(it.asImageBitmap(), entry.name,
+                        Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
+                        contentScale = ContentScale.Fit) } ?: Text("Preview unavailable or loading", color = MaterialTheme.colorScheme.onBackground)
+                }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 TextButton(onClick = { scale = (scale * 1.5f).coerceAtMost(4f); offset = Offset.Zero }, enabled = scale < 4f) { Text("Zoom in") }

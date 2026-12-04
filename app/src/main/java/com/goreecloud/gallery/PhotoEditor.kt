@@ -17,6 +17,8 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -32,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -187,6 +190,7 @@ fun PhotoEditor(entry: MediaEntry, onClose: () -> Unit, onSaved: () -> Unit) {
     }
     val preview = rendered?.takeIf { it.first == requestedPreview }?.second
     var tool by remember(entry.uri) { mutableStateOf("Adjust") }
+    var adjustment by remember(entry.uri) { mutableStateOf("Brightness") }
     var exportDisclosure by remember(entry.uri) { mutableStateOf(false) }
     fun save() {
         saving = true
@@ -221,10 +225,12 @@ fun PhotoEditor(entry: MediaEntry, onClose: () -> Unit, onSaved: () -> Unit) {
                             finishGesture(); showOriginal = !showOriginal
                         }) { Text(if (showOriginal) "Edited" else "Original") }
                     }
-                    Box(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
-                        preview?.let { Image(it.asImageBitmap(), if (showOriginal) "Original photo preview" else "Edited photo preview",
-                            Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-                            ?: Text("Preview loading or unavailable", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    GoreeCloudExpressiveTheme(darkTheme = true) {
+                        Box(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
+                            preview?.let { Image(it.asImageBitmap(), if (showOriginal) "Original photo preview" else "Edited photo preview",
+                                Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                                ?: Text("Preview loading or unavailable", color = MaterialTheme.colorScheme.onBackground)
+                        }
                     }
                     if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp)) }
@@ -245,10 +251,22 @@ fun PhotoEditor(entry: MediaEntry, onClose: () -> Unit, onSaved: () -> Unit) {
                             verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             when (tool) {
                                 "Adjust" -> {
-                                    AdjustmentSlider("Brightness", spec.brightness, canEdit, ::finishGesture) { edit(history.current.copy(brightness = it), "brightness") }
-                                    AdjustmentSlider("Contrast", spec.contrast, canEdit, ::finishGesture) { edit(history.current.copy(contrast = it), "contrast") }
-                                    AdjustmentSlider("Saturation", spec.saturation, canEdit, ::finishGesture) { edit(history.current.copy(saturation = it), "saturation") }
-                                    AdjustmentSlider("Warmth", spec.warmth, canEdit, ::finishGesture) { edit(history.current.copy(warmth = it), "warmth") }
+                                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        listOf("Brightness", "Contrast", "Saturation", "Warmth").forEach { name ->
+                                            TextButton(enabled = canEdit, onClick = { finishGesture(); adjustment = name },
+                                                colors = ButtonDefaults.textButtonColors(contentColor = if (adjustment == name) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant),
+                                                modifier = Modifier.semantics { selected = adjustment == name }) {
+                                                Text(name, maxLines = 1)
+                                            }
+                                        }
+                                    }
+                                    when (adjustment) {
+                                        "Brightness" -> AdjustmentSlider("Brightness", spec.brightness, canEdit, ::finishGesture) { edit(history.current.copy(brightness = it), "brightness") }
+                                        "Contrast" -> AdjustmentSlider("Contrast", spec.contrast, canEdit, ::finishGesture) { edit(history.current.copy(contrast = it), "contrast") }
+                                        "Saturation" -> AdjustmentSlider("Saturation", spec.saturation, canEdit, ::finishGesture) { edit(history.current.copy(saturation = it), "saturation") }
+                                        "Warmth" -> AdjustmentSlider("Warmth", spec.warmth, canEdit, ::finishGesture) { edit(history.current.copy(warmth = it), "warmth") }
+                                    }
                                 }
                                 "Crop" -> {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -295,7 +313,7 @@ fun PhotoEditor(entry: MediaEntry, onClose: () -> Unit, onSaved: () -> Unit) {
 private fun AdjustmentSlider(label: String, value: Int, enabled: Boolean, onFinished: () -> Unit, onChange: (Int) -> Unit) {
     Text("$label: $value")
     Slider(value = value.toFloat(), onValueChange = { onChange(it.roundToInt()) },
-        valueRange = -100f..100f, steps = 19, enabled = enabled, onValueChangeFinished = onFinished,
+        valueRange = -100f..100f, steps = 0, enabled = enabled, onValueChangeFinished = onFinished,
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = label })
 }
 
