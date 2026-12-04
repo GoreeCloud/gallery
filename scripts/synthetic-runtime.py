@@ -84,7 +84,18 @@ def locate(label, seconds=40):
     def check():
         match[:] = find(ui(), label)
         return bool(match)
-    wait_for(check, label, seconds)
+    try:
+        wait_for(check, label, seconds)
+    except RuntimeError:
+        # Only after the fresh hosted-only inventory guard has passed. No host/device secrets.
+        print("UI diagnostic for", label, flush=True)
+        for n in ui():
+            if n.get("text") or n.get("content-desc"):
+                print("UI", n.get("package"), n.get("text"), n.get("content-desc"), n.get("bounds"), flush=True)
+        print("Focus", [line.strip() for line in adb("shell","dumpsys","window").splitlines() if "mCurrentFocus=" in line], flush=True)
+        print("Media permissions", [line.strip() for line in adb("shell","dumpsys","package",PACKAGE).splitlines() if "READ_MEDIA_" in line and "granted=" in line], flush=True)
+        print("Image inventory", inventory("images"), flush=True)
+        raise
     return max(match, key=lambda n: point(n)[1])
 
 def tap(label, seconds=40):
@@ -138,8 +149,12 @@ def main(apk):
     adb("install", "--no-streaming", str(apk), timeout=120)
     for perm in ("READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO"):
         adb("shell", "pm", "grant", PACKAGE, "android.permission." + perm)
-    adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity", timeout=45)
-    locate(NAMES[0])
+    print("PASS exact synthetic inventory and install", flush=True)
+    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    adb("shell", "wm", "dismiss-keyguard")
+    print(adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity", timeout=45), flush=True)
+    wait_for(lambda: PACKAGE in next((line for line in adb("shell","dumpsys","window").splitlines() if "mCurrentFocus=" in line), ""), "Gallery focused", 60)
+    locate(NAMES[0], 60)
     locate(NAMES[1])
     print("PASS synthetic library and app launch", flush=True)
     long_press(NAMES[0])
