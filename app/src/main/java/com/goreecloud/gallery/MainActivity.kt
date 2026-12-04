@@ -140,6 +140,9 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     var searchHelp by remember { mutableStateOf(false) }
     var collectionId by remember { mutableStateOf<String?>(null) }
     var smartRule by remember { mutableStateOf<SmartRule?>(null) }
+    val rulePrefs = remember { activity.getSharedPreferences("gallery-smart-rules-v1", 0) }
+    var savedRules by remember { mutableStateOf(runCatching { decodeSavedRules(rulePrefs.getStringSet("records", emptySet())!!.toSet()) }.getOrNull()) }
+    var savedRuleId by remember { mutableStateOf<String?>(null) }
     val smartToday = remember(revision) { java.time.LocalDate.now() }
     var collectionTargets by remember(revision, foreground) { mutableStateOf<Set<String>?>(null) }
     var collectionName by remember { mutableStateOf("") }
@@ -261,11 +264,13 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     val allItems = if (ready) loadedItems else emptyList()
     val activeCollection = collections?.firstOrNull { it.id == collectionId }
     val activeTag = tags?.firstOrNull { it.id == activeTagId }
-    val items = remember(allItems, hidden, archived, tab, activeCollection, activeTag, smartRule, smartToday) {
+    val activeSavedRule = savedRules?.firstOrNull { it.id == savedRuleId }
+    val items = remember(allItems, hidden, archived, tab, activeCollection, activeTag, smartRule, smartToday, activeSavedRule, tags) {
         val scoped = scopedCollection(allItems, hidden, archived, libraryScope(tab))
         when (tab) {
             "Collection" -> activeCollection?.let { visibleCollection(it, scoped) }.orEmpty()
             "Tag" -> activeTag?.let { visibleCollection(it, scoped) }.orEmpty()
+            "Saved collection" -> savedRuleMedia(activeSavedRule, scoped, tags, ZoneId.systemDefault())
             "Smart collection" -> smartRule?.let { rule -> scoped.filter { matchesSmartRule(it, rule, smartToday, ZoneId.systemDefault()) } }.orEmpty()
             else -> scoped
         }
@@ -282,6 +287,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             val allowed = when (tab) {
                 "Collection" -> collections?.firstOrNull { it.id == collectionId }?.let { visibleCollection(it, scoped) }.orEmpty()
                 "Tag" -> tags?.firstOrNull { it.id == activeTagId }?.let { visibleCollection(it, scoped) }.orEmpty()
+                "Saved collection" -> savedRuleMedia(savedRules?.firstOrNull { it.id == savedRuleId }, scoped, tags, ZoneId.systemDefault())
                 "Smart collection" -> smartRule?.let { rule -> scoped.filter { matchesSmartRule(it, rule, smartToday, ZoneId.systemDefault()) } }.orEmpty()
                 else -> scoped
             }
@@ -338,7 +344,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         tagPrefs.edit { putStringSet("records", encodeCollections(changed)) }
         tags = changed.sortedBy { it.title.lowercase(java.util.Locale.ROOT) }
         tagTargets = null; tagName = ""
-        if (searchOpen || tab == "Tag") { selection = emptySet(); selectionMode = false; if (!add && tab == "Tag") opened = null }
+        if (searchOpen || tab == "Tag" || tab == "Saved collection") { selection = emptySet(); selectionMode = false; if (tab == "Saved collection" || !add && tab == "Tag") opened = null }
     }
     fun saveCollections(next: List<VirtualCollection>): Boolean {
         if (collections == null || !foreground || !validCollections(next)) {
@@ -676,7 +682,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         query = ""; searchOpen = false; selection = emptySet(); selectionMode = false; libraryMenu = false; albumTrashPlan = null
         opened = null; editorUri = null; pendingShare = null; copyTargets = null; contextUri = null; contextDetailsUri = null; batchHideTargets = null
         collectionTargets = null; collectionCreate = false; collectionRename = null; collectionDelete = null
-        tagTargets = null; tagName = ""; searchHelp = false; activeTagId = null; comparison = null
+        tagTargets = null; tagName = ""; searchHelp = false; activeTagId = null; comparison = null; savedRuleId = null
     }
     fun back() {
         when {
@@ -686,6 +692,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             album != null -> album = null
             tab == "Tag" -> navigate("Tags")
             tab == "Tags" -> navigate("Settings")
+            tab == "Saved collection" -> navigate("Smart collections")
             tab == "Smart collection" -> navigate("Smart collections")
             tab == "Smart collections" -> navigate("Albums")
             tab == "Collection" -> navigate("Collections")
@@ -918,14 +925,14 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     }
     val viewerActive = current != null
     val canSearch = !viewerActive && !selectionMode && tab != "Trash" && tab != "Settings" && tab != "Library storage" && tab != "Collections" && tab != "Smart collections" && tab != "Tags" && (photos || videos)
-    val canSelect = canActOnMedia() && !viewerActive && visible.isNotEmpty() && (tab in listOf("Photos", "Favorites", "Hidden media", "Archive", "Collection", "Smart collection", "Tag") || (tab == "Albums" && album != null))
+    val canSelect = canActOnMedia() && !viewerActive && visible.isNotEmpty() && (tab in listOf("Photos", "Favorites", "Hidden media", "Archive", "Collection", "Smart collection", "Tag", "Saved collection") || (tab == "Albums" && album != null))
     val comparePair = remember(visible, selection, hidden, archived) { comparisonPair(visible, selection, hidden + archived) }
     comparison?.let { pair ->
         val valid = ready && foreground && !loading && pair.all { candidate -> items.any { it == candidate } && candidate.uri !in hidden && candidate.uri !in archived }
         if (valid) PhotoComparison(pair, onClose = { comparison = null })
         else SideEffect { comparison = null }
     }
-    val canBack = viewerActive || selectionMode || album != null || searchOpen || tab in listOf("Trash", "Hidden media", "Archive", "Library storage", "Collections", "Collection", "Smart collections", "Smart collection", "Tags", "Tag")
+    val canBack = viewerActive || selectionMode || album != null || searchOpen || tab in listOf("Trash", "Hidden media", "Archive", "Library storage", "Collections", "Collection", "Smart collections", "Smart collection", "Tags", "Tag", "Saved collection")
     BackHandler(canBack || tab == "Settings") { back() }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -955,6 +962,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                         Text(when {
                             selectionMode -> "${selection.size} selected"
                             current != null -> if (current.video) "Video" else "Photo"
+                            tab == "Saved collection" && activeSavedRule != null -> activeSavedRule.title
                             tab == "Smart collection" && smartRule != null -> smartRule!!.title
                             tab == "Tag" && activeTag != null -> activeTag.title
                             tab == "Collection" && activeCollection != null -> activeCollection.title
@@ -1180,7 +1188,14 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                     onOpen = { id -> navigate("Tag"); activeTagId = id })
             } else if (tab == "Smart collections") {
                 SmartCollectionsScreen(if (ready && foreground && !loading) items else emptyList(), ready && foreground && !loading,
-                    smartToday, onOpen = { rule -> navigate("Smart collection"); smartRule = rule })
+                    smartToday, savedRules, onOpen = { rule -> navigate("Smart collection"); smartRule = rule },
+                    onOpenSaved = { id -> navigate("Saved collection"); savedRuleId = id },
+                    onSaveRules = { next ->
+                        if (foreground && savedRules != null && validSavedRules(next)) {
+                            rulePrefs.edit { putStringSet("records", encodeSavedRules(next)) }
+                            savedRules = next
+                        }
+                    })
             } else if (tab == "Collections") {
                 CollectionLibraryScreen(collections, if (ready && foreground) items else emptyList(), photoCorners.radiusDp,
                     onCreate = { collectionName = ""; collectionCreate = true },
@@ -1293,7 +1308,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                             GalleryEmpty("Check search filters", parsedSearch.error ?: "Invalid search", Modifier.weight(1f), glyph = GalleryGlyph.Search)
                         } else if (tab == "Tag" && query.isBlank()) {
                             GalleryEmpty("No accessible tagged media", "Tag only appears for currently visible matching files. Add tags from media actions.", Modifier.weight(1f), glyph = GalleryGlyph.Edit)
-                        } else if (tab == "Smart collection" && query.isBlank()) {
+                        } else if ((tab == "Smart collection" || tab == "Saved collection") && query.isBlank()) {
                             GalleryEmpty("No matching media", "Media matching this rule will appear automatically. Hidden and archived items are excluded.", Modifier.weight(1f))
                         } else if (tab == "Collection" && query.isBlank()) {
                             GalleryEmpty("No accessible collection media", "Add visible photos or videos using Add to collection. Hidden, archived or changed files are not shown.", Modifier.weight(1f), glyph = GalleryGlyph.Collection)
