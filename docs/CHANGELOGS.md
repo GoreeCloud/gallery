@@ -4,6 +4,7 @@ All versions below are development previews, not published Stable releases.
 
 | Version | Source milestone | Change |
 | --- | --- | --- |
+| 0.1.25-dev (dependent candidate) | December 4, 2026 | Custom smart collections from saved search rules. |
 | 0.1.24-dev (dependent candidate) | December 4, 2026 | Read-only two-photo comparison. |
 | 0.1.23-dev (dependent candidate) | December 4, 2026 | Explicit metadata-minimized private photo sharing. |
 | 0.1.22-dev (dependent candidate) | December 4, 2026 | Local tags, structured search and selection of search results. |
