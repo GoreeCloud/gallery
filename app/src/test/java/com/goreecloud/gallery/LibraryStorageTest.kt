@@ -34,6 +34,17 @@ class LibraryStorageTest {
         assertTrue(summarizeLibraryStorage(emptyList()).largest.isEmpty())
     }
 
+    @Test fun tiedRankingMatchesFullSortAndCheckpointCanCancel() {
+        val entries = (1..1000).map { media(it, (it % 10 + 1).toLong()) }.reversed()
+        val expected = entries.sortedWith(compareByDescending<MediaEntry> { it.bytes }.thenBy { it.uri }).take(20)
+        assertEquals(expected, summarizeLibraryStorage(entries).largest)
+        var calls = 0
+        try {
+            summarizeLibraryStorage(entries) { if (++calls == 2) throw java.util.concurrent.CancellationException() }
+            fail("Expected cancellation")
+        } catch (_: java.util.concurrent.CancellationException) { assertEquals(2, calls) }
+    }
+
     @Test fun formattingAndHiddenScope() {
         assertEquals("1 KiB", formatLogicalBytes(BigInteger.valueOf(1024), Locale.US))
         assertEquals("1.5 MiB", formatLogicalBytes(BigInteger.valueOf(1572864), Locale.US))

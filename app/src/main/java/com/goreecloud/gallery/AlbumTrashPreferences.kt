@@ -41,3 +41,13 @@ internal fun scopedGalleryMedia(items: List<MediaEntry>, hidden: Set<String>, hi
     items.filter { (it.uri in hidden) == hiddenOnly }
 internal fun albumContainsHidden(plan: AlbumTrashPlan, hidden: Set<String>): Boolean =
     plan.entries.any { it.uri in hidden }
+
+/** Refuse an incomplete or ambiguous selection, rather than silently acting on a subset. */
+internal fun exactMediaSelection(items: List<MediaEntry>, uris: Set<String>, limit: Int = ALBUM_TRASH_LIMIT): List<MediaEntry>? {
+    if (uris.isEmpty() || uris.size > limit) return null
+    val selected = items.filter { it.uri in uris }
+    if (selected.size != uris.size || selected.map { it.uri }.toSet() != uris) return null
+    return selected
+}
+internal fun updatedMediaMarks(existing: Set<String>, targets: Set<String>, marked: Boolean): Set<String> =
+    if (marked) existing + targets else existing - targets

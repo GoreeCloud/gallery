@@ -18,26 +18,35 @@ internal data class LibraryStorage(val buckets: List<StorageBucket>, val largest
 internal const val LARGE_REVIEW_LIMIT = 20
 
 /** Input is the authorized, non-hidden, non-trash snapshot. No file reads. */
-internal fun summarizeLibraryStorage(items: List<MediaEntry>): LibraryStorage {
-    val unique = items.distinctBy { it.uri }
-    val grouped = unique.groupBy {
-        when {
-            it.mime.startsWith("image/") -> StorageKind.Photos
-            it.video -> StorageKind.Videos
+internal fun summarizeLibraryStorage(items: List<MediaEntry>, checkpoint: () -> Unit = {}): LibraryStorage {
+    val seen = HashSet<String>()
+    val counts = IntArray(StorageKind.entries.size)
+    val unknown = IntArray(StorageKind.entries.size)
+    val bytes = Array(StorageKind.entries.size) { BigInteger.ZERO }
+    val rank = compareByDescending<MediaEntry> { it.bytes }.thenBy { it.uri }
+    val largestHeap = java.util.PriorityQueue(LARGE_REVIEW_LIMIT, rank.reversed())
+    items.forEachIndexed { index, entry ->
+        if (index % 256 == 0) checkpoint()
+        if (!seen.add(entry.uri)) return@forEachIndexed
+        val kind = when {
+            entry.mime.startsWith("image/") -> StorageKind.Photos
+            entry.video -> StorageKind.Videos
             else -> StorageKind.Other
+        }.ordinal
+        counts[kind]++
+        if (entry.bytes <= 0) unknown[kind]++
+        else {
+            bytes[kind] += BigInteger.valueOf(entry.bytes)
+            if (largestHeap.size < LARGE_REVIEW_LIMIT) largestHeap.add(entry)
+            else if (rank.compare(entry, largestHeap.peek()) < 0) {
+                largestHeap.poll()
+                largestHeap.add(entry)
+            }
         }
     }
-    val buckets = StorageKind.entries.map { kind ->
-        val entries = grouped[kind].orEmpty()
-        StorageBucket(kind, entries.size,
-            entries.fold(BigInteger.ZERO) { sum, entry ->
-                if (entry.bytes > 0) sum + BigInteger.valueOf(entry.bytes) else sum
-            },
-            entries.count { it.bytes <= 0 })
-    }
-    val largest = unique.asSequence().filter { it.bytes > 0 }
-        .sortedWith(compareByDescending<MediaEntry> { it.bytes }.thenBy { it.uri })
-        .take(LARGE_REVIEW_LIMIT).toList()
+    checkpoint()
+    val buckets = StorageKind.entries.map { StorageBucket(it, counts[it.ordinal], bytes[it.ordinal], unknown[it.ordinal]) }
+    val largest = largestHeap.sortedWith(rank)
     return LibraryStorage(buckets, largest)
 }
 internal fun formatLogicalBytes(bytes: BigInteger, locale: Locale = Locale.getDefault()): String {

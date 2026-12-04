@@ -7,6 +7,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -20,7 +27,21 @@ internal fun LibraryStorageScreen(entries: List<MediaEntry>, ready: Boolean, ful
         GalleryEmpty("Library unavailable", "Refresh after media access has been checked.", Modifier.fillMaxSize())
         return
     }
-    val summary = remember(entries) { summarizeLibraryStorage(entries) }
+    var computed by remember(entries) { mutableStateOf<LibraryStorage?>(null) }
+    LaunchedEffect(entries) {
+        computed = withContext(Dispatchers.Default) {
+            val scope = this
+            summarizeLibraryStorage(entries) { scope.ensureActive() }
+        }
+    }
+    val summary = computed
+    if (summary == null) {
+        Column(Modifier.fillMaxSize().padding(16.dp)) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text("Calculating library sizes…", style = MaterialTheme.typography.bodyMedium)
+        }
+        return
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
         item {
             Text("Known media size", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)

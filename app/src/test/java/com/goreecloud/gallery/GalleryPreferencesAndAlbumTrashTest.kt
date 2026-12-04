@@ -48,6 +48,22 @@ class GalleryPreferencesAndAlbumTrashTest {
         assertFalse(albumTrashStillMatches(plan, listOf(a,b,media(4))))
         assertFalse(albumTrashStillMatches(plan, listOf(a,b.copy(bytes = 99L))))
     }
+    @Test fun exactSelectionRejectsMissingDuplicateAndOversizedTargets() {
+        val a = media(1)
+        val b = media(2)
+        assertEquals(listOf(a,b), exactMediaSelection(listOf(a,b), setOf(a.uri,b.uri)))
+        assertNull(exactMediaSelection(listOf(a), setOf(a.uri,b.uri)))
+        assertNull(exactMediaSelection(listOf(a,a), setOf(a.uri,b.uri)))
+        assertNull(exactMediaSelection(listOf(a,b), setOf(a.uri,b.uri), 1))
+        assertNull(exactMediaSelection(listOf(a), emptySet()))
+    }
+    @Test fun batchMarksAreIdempotentAndPreserveUnrelatedEntries() {
+        val existing = setOf("hidden", "keep")
+        val added = updatedMediaMarks(existing, setOf("hidden","new"), true)
+        assertEquals(setOf("hidden","keep","new"), added)
+        assertEquals(added, updatedMediaMarks(added, setOf("new"), true))
+        assertEquals(setOf("keep"), updatedMediaMarks(added, setOf("hidden","new"), false))
+    }
     @Test fun emptyDuplicateAndOversizedPlansAreRejected() {
         assertNull(planAlbumTrash(emptyList(), "volume/path"))
         assertNull(planAlbumTrash(listOf(media(1),media(1)), "volume/path"))

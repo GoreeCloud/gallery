@@ -157,6 +157,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     var appearanceChoice by remember { mutableStateOf<String?>(null) }
     var contextUri by remember(revision, foreground, tab) { mutableStateOf<String?>(null) }
     var contextDetailsUri by remember(revision, foreground, tab) { mutableStateOf<String?>(null) }
+    var batchHideTargets by remember(revision, foreground, tab) { mutableStateOf<Set<String>?>(null) }
     var albumTrashPlan by remember(revision, foreground) { mutableStateOf<AlbumTrashPlan?>(null) }
     var albumTrashBusy by remember { mutableStateOf(false) }
     val galleryScope = rememberCoroutineScope()
@@ -196,7 +197,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             loadedAccess = photos to videos
             loadedRevision = revision
             val allowedUris = scopedGalleryMedia(fresh, hidden, tab == "Hidden media").map { it.uri }.toSet()
-            pendingShare = pendingShare?.intersect(allowedUris)?.takeIf { it.isNotEmpty() }
+            pendingShare = pendingShare?.takeIf { it.isNotEmpty() && allowedUris.containsAll(it) }
             selection = selection.intersect(allowedUris)
             if (copyTargets?.all { it in allowedUris } == false) copyTargets = null
             if (opened !in allowedUris) opened = null
@@ -224,18 +225,39 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             trash.launch(IntentSenderRequest.Builder(pending.intentSender).build())
         } catch (_: Exception) { error = "Could not request restoration. No permanent deletion was attempted." }
     }
-    fun favorite(uri: String) {
-        favorites = if (uri in favorites) favorites - uri else favorites + uri
+    fun canActOnMedia(): Boolean = ready && foreground && !loading && !copyBusy && !albumTrashBusy
+    fun setFavorites(uris: Set<String>, marked: Boolean) {
+        if (!canActOnMedia() || exactMediaSelection(items, uris) == null) {
+            error = "Selection or access changed. Select the media again."
+            return
+        }
+        favorites = updatedMediaMarks(favorites, uris, marked)
         prefs.edit { putStringSet("favorites", favorites) }
     }
+    fun favorite(uri: String) = setFavorites(setOf(uri), uri !in favorites)
+    fun setHidden(uris: Set<String>, marked: Boolean) {
+        if (!canActOnMedia() || exactMediaSelection(items, uris) == null) {
+            error = "Selection or access changed. Select the media again."
+            return
+        }
+        hidden = updatedMediaMarks(hidden, uris, marked)
+        prefs.edit { putStringSet("hiddenMedia", hidden) }
+        selection = selection - uris
+        if (opened in uris) { opened = null; slideshow = false }
+        if (editorUri in uris) editorUri = null
+        if (pendingShare?.any { it in uris } == true) pendingShare = null
+        if (copyTargets?.any { it in uris } == true) copyTargets = null
+        contextUri = null; contextDetailsUri = null
+    }
     fun shareConfirmed(uris: Set<String>) {
-        if (!ready) return
-        val values = items.filter { it.uri in uris }.map { it.uri.toUri() }
-        if (values.isEmpty()) return
+        if (!canActOnMedia()) return
+        val chosen = exactMediaSelection(items, uris)
+        if (chosen == null) { error = "Selection or access changed. No sharing request was made."; return }
+        val values = chosen.map { it.uri.toUri() }
         try {
             val intent = if (values.size == 1) Intent(Intent.ACTION_SEND).apply {
                 putExtra(Intent.EXTRA_STREAM, values.first())
-                type = items.first { it.uri in uris }.mime
+                type = chosen.first().mime
             } else Intent(Intent.ACTION_SEND_MULTIPLE).apply {
                 putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(values)); type = "*/*"
             }
@@ -247,15 +269,16 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         } catch (_: Exception) { error = "Sharing is unavailable." }
     }
     fun moveToTrash(uris: Set<String>) {
-        if (Build.VERSION.SDK_INT < 30 || !ready || copyBusy) return
-        val values = items.filter { it.uri in uris }.map { it.uri.toUri() }
-        if (values.isEmpty()) return
+        if (Build.VERSION.SDK_INT < 30 || !canActOnMedia()) return
+        val chosen = exactMediaSelection(items, uris)
+        if (chosen == null) { error = "Select up to 2000 accessible items again. No trash request was made."; return }
+        val values = chosen.map { it.uri.toUri() }
         try {
             val pending = MediaStore.createTrashRequest(activity.contentResolver, values, true)
             trash.launch(IntentSenderRequest.Builder(pending.intentSender).build())
         } catch (_: Exception) { error = "Could not request trash. No deletion was attempted." }
     }
-    LaunchedEffect(duplicatesOpen, ready, foreground, revision) {
+    LaunchedEffect(duplicatesOpen, ready, foreground, revision, hidden, tab) {
         duplicateResult = null
         duplicateError = false
         duplicateScanning = false
@@ -266,7 +289,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         }
         duplicateScanning = true
         try {
-            duplicateResult = withContext(Dispatchers.IO) { scanDuplicates(activity.contentResolver, items) }
+            duplicateResult = withContext(Dispatchers.IO) { scanDuplicates(activity.contentResolver, scopedGalleryMedia(allItems, hidden, false)) }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { duplicateError = true }
         finally { duplicateScanning = false }
@@ -411,7 +434,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         copyTargets = uris
         copyResult = null
     }
-    if (ready && !copyBusy) copyTargets?.let { targets ->
+    if (canActOnMedia()) copyTargets?.let { targets ->
         val chosen = items.filter { it.uri in targets }
         AlertDialog(onDismissRequest = { copyTargets = null },
             title = { Text("Copy to album") },
@@ -445,7 +468,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             },
             dismissButton = { TextButton(onClick = { copyTargets = null }) { Text("Cancel") } })
     }
-    if (ready) pendingShare?.let { targets ->
+    if (canActOnMedia()) pendingShare?.let { targets ->
         AlertDialog(onDismissRequest = { pendingShare = null },
             title = { Text("Share original media?") },
             text = { Text("The receiving app will receive the original files, which may contain location or other embedded metadata. Nothing is sent unless you choose a recipient.") },
@@ -455,7 +478,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     fun navigate(name: String) {
         trashRevision = -1; tab = name; album = null; filter = MediaFilter.All
         query = ""; searchOpen = false; selection = emptySet(); libraryMenu = false; albumTrashPlan = null
-        opened = null; editorUri = null; pendingShare = null; copyTargets = null; contextUri = null; contextDetailsUri = null
+        opened = null; editorUri = null; pendingShare = null; copyTargets = null; contextUri = null; contextDetailsUri = null; batchHideTargets = null
     }
     fun back() {
         when {
@@ -529,14 +552,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             MediaContextSheet(entry, entry.uri in favorites, isHidden,
                 onDismiss = { contextUri = null },
                 onFavorite = { contextUri = null; favorite(entry.uri) },
-                onHide = {
-                    contextUri = null
-                    hidden = if (isHidden) hidden - entry.uri else hidden + entry.uri
-                    prefs.edit { putStringSet("hiddenMedia", hidden) }
-                    selection = selection - entry.uri
-                    if (opened == entry.uri) opened = null
-                    if (editorUri == entry.uri) editorUri = null
-                },
+                onHide = { setHidden(setOf(entry.uri), !isHidden) },
                 onSelect = { contextUri = null; selection = setOf(entry.uri) },
                 onDetails = { contextUri = null; contextDetailsUri = entry.uri },
                 onShare = { contextUri = null; pendingShare = setOf(entry.uri) },
@@ -552,6 +568,18 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                         Text(value, style = MaterialTheme.typography.bodyLarge)
                     }
                 } }, confirmButton = { TextButton(onClick = { contextDetailsUri = null }) { Text("Close") } })
+        }
+    }
+    batchHideTargets?.let { targets ->
+        if (canActOnMedia()) {
+            val unhide = tab == "Hidden media"
+            AlertDialog(onDismissRequest = { batchHideTargets = null },
+                title = { Text(if (unhide) "Unhide selected media?" else "Hide selected media?") },
+                text = { Text("${targets.size} selected items. This changes visibility in Gallery only; original files are not moved or encrypted.") },
+                confirmButton = { TextButton(onClick = {
+                    batchHideTargets = null; setHidden(targets, !unhide)
+                }) { Text(if (unhide) "Unhide" else "Hide in Gallery") } },
+                dismissButton = { TextButton(onClick = { batchHideTargets = null }) { Text("Cancel") } })
         }
     }
     val viewerActive = current != null
@@ -593,8 +621,17 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                     }
                     if (selection.isNotEmpty()) {
                         Box {
-                            GalleryIconButton(GalleryGlyph.More, "Selection actions", enabled = ready && !copyBusy, onClick = { selectionMenu = true })
+                            GalleryIconButton(GalleryGlyph.More, "Selection actions", enabled = canActOnMedia(), onClick = { selectionMenu = true })
                             DropdownMenu(expanded = selectionMenu, onDismissRequest = { selectionMenu = false }) {
+                                val allFavorite = selection.all { it in favorites }
+                                DropdownMenuItem(text = { Text(if (allFavorite) "Remove from favorites" else "Add to favorites") },
+                                    leadingIcon = { GalleryIcon(GalleryGlyph.Favorite) }, onClick = {
+                                        selectionMenu = false; setFavorites(selection, !allFavorite)
+                                    })
+                                DropdownMenuItem(text = { Text(if (tab == "Hidden media") "Unhide in Gallery" else "Hide in Gallery") },
+                                    leadingIcon = { GalleryIcon(if (tab == "Hidden media") GalleryGlyph.Show else GalleryGlyph.Hide) },
+                                    onClick = { selectionMenu = false; batchHideTargets = selection.toSet() })
+                                HorizontalDivider()
                                 DropdownMenuItem(text = { Text("Share originals") }, onClick = { selectionMenu = false; pendingShare = selection })
                                 if (Build.VERSION.SDK_INT >= 29) DropdownMenuItem(text = { Text("Copy to album") }, onClick = {
                                     selectionMenu = false; chooseAlbumCopy(selection)
@@ -691,6 +728,10 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                             GalleryAction(GalleryGlyph.More, "More", enabled = foreground && ready && !copyBusy, onClick = { viewerMenu = true })
                             DropdownMenu(expanded = viewerMenu && foreground && ready,
                                 onDismissRequest = { viewerMenu = false }) {
+                                DropdownMenuItem(text = { Text(if (current.uri in hidden) "Unhide in Gallery" else "Hide in Gallery") },
+                                    leadingIcon = { GalleryIcon(if (current.uri in hidden) GalleryGlyph.Show else GalleryGlyph.Hide) }, onClick = {
+                                        viewerMenu = false; slideshow = false; batchHideTargets = setOf(current.uri)
+                                    })
                                 DropdownMenuItem(text = { Text("Media details") }, onClick = {
                                     viewerMenu = false; slideshow = false; viewerDetails = true
                                 })
