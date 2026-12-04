@@ -126,6 +126,14 @@ private fun Activity.permissions(): Array<String> = when {
 fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     val activity = LocalActivity.current ?: return
     val prefs = remember { activity.getSharedPreferences("gallery-local", 0) }
+    val collectionPrefs = remember { activity.getSharedPreferences("gallery-collections-v1", 0) }
+    var collections by remember { mutableStateOf(runCatching { decodeCollections(collectionPrefs.getStringSet("records", emptySet())!!.toSet()) }.getOrNull()) }
+    var collectionId by remember { mutableStateOf<String?>(null) }
+    var collectionTargets by remember(revision, foreground) { mutableStateOf<Set<String>?>(null) }
+    var collectionName by remember { mutableStateOf("") }
+    var collectionRename by remember(revision, foreground) { mutableStateOf<String?>(null) }
+    var collectionCreate by remember(revision, foreground) { mutableStateOf(false) }
+    var collectionDelete by remember(revision, foreground) { mutableStateOf<String?>(null) }
     var favorites by remember { mutableStateOf(prefs.getStringSet("favorites", emptySet())!!.toSet()) }
     var hidden by remember { mutableStateOf(prefs.getStringSet("hiddenMedia", emptySet())!!.toSet()) }
     var archived by remember { mutableStateOf(prefs.getStringSet("archivedMedia", emptySet())!!.toSet()) }
@@ -194,7 +202,11 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     // Never render or share the previous permission snapshot while a resume/reselection is revalidated.
     val ready = loadedRevision == revision && loadedAccess == (photos to videos)
     val allItems = if (ready) loadedItems else emptyList()
-    val items = remember(allItems, hidden, archived, tab) { scopedCollection(allItems, hidden, archived, libraryScope(tab)) }
+    val activeCollection = collections?.firstOrNull { it.id == collectionId }
+    val items = remember(allItems, hidden, archived, tab, activeCollection) {
+        val scoped = scopedCollection(allItems, hidden, archived, libraryScope(tab))
+        if (tab == "Collection") activeCollection?.let { visibleCollection(it, scoped) }.orEmpty() else scoped
+    }
     LaunchedEffect(revision, photos, videos) {
         loading = true
         error = null
@@ -203,7 +215,10 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             loadedItems = fresh
             loadedAccess = photos to videos
             loadedRevision = revision
-            val allowedUris = scopedCollection(fresh, hidden, archived, libraryScope(tab)).map { it.uri }.toSet()
+            val scoped = scopedCollection(fresh, hidden, archived, libraryScope(tab))
+            val allowed = if (tab == "Collection") collections?.firstOrNull { it.id == collectionId }
+                ?.let { visibleCollection(it, scoped) }.orEmpty() else scoped
+            val allowedUris = allowed.map { it.uri }.toSet()
             pendingShare = pendingShare?.takeIf { it.isNotEmpty() && allowedUris.containsAll(it) }
             if (!allowedUris.containsAll(selection)) { selection = emptySet(); selectionMode = false }
             if (copyTargets?.all { it in allowedUris } == false) copyTargets = null
@@ -233,6 +248,24 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         } catch (_: Exception) { error = "Could not request restoration. No permanent deletion was attempted." }
     }
     fun canActOnMedia(): Boolean = ready && foreground && !loading && !copyBusy && !albumTrashBusy
+    fun saveCollections(next: List<VirtualCollection>): Boolean {
+        if (collections == null || !foreground || !validCollections(next)) {
+            error = "Collections are unavailable or the local collection limit has been reached."
+            return false
+        }
+        collectionPrefs.edit { putStringSet("records", encodeCollections(next)) }
+        collections = next.sortedBy { it.title.lowercase(java.util.Locale.ROOT) }
+        return true
+    }
+    fun chooseCollection(uris: Set<String>) {
+        if (collections == null || !canActOnMedia() || exactMediaSelection(items, uris, MAX_COLLECTION_MEMBERS) == null ||
+            uris.any { it in hidden || it in archived }) {
+            error = "Select up to 500 accessible, visible media items."
+            return
+        }
+        collectionTargets = uris.toSet()
+        collectionName = ""
+    }
     fun selectItem(uri: String) {
         if (!canActOnMedia()) return
         if (uri !in selection && selection.size >= ALBUM_TRASH_LIMIT) { error = "Select up to 2000 items at a time."; return }
@@ -503,9 +536,10 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             dismissButton = { TextButton(onClick = { pendingShare = null }) { Text("Cancel") } })
     }
     fun navigate(name: String) {
-        trashRevision = -1; tab = name; album = null; filter = MediaFilter.All
+        trashRevision = -1; tab = name; album = null; collectionId = null; filter = MediaFilter.All
         query = ""; searchOpen = false; selection = emptySet(); selectionMode = false; libraryMenu = false; albumTrashPlan = null
         opened = null; editorUri = null; pendingShare = null; copyTargets = null; contextUri = null; contextDetailsUri = null; batchHideTargets = null
+        collectionTargets = null; collectionCreate = false; collectionRename = null; collectionDelete = null
     }
     fun back() {
         when {
@@ -513,9 +547,90 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             selectionMode -> { selection = emptySet(); selectionMode = false; selectionMenu = false }
             searchOpen -> { searchOpen = false; query = "" }
             album != null -> album = null
+            tab == "Collection" -> navigate("Collections")
+            tab == "Collections" -> navigate("Albums")
             tab == "Hidden media" || tab == "Archive" || tab == "Trash" || tab == "Library storage" -> navigate("Settings")
             tab == "Settings" -> navigate("Photos")
         }
+    }
+    fun addToCollection(id: String) {
+        val targets = collectionTargets ?: return
+        val existing = collections ?: return
+        val target = existing.firstOrNull { it.id == id } ?: return
+        val entries = exactMediaSelection(items, targets, MAX_COLLECTION_MEMBERS)
+        if (!canActOnMedia() || entries == null || targets.any { it in hidden || it in archived }) {
+            collectionTargets = null; error = "Selection changed. Select visible items again."; return
+        }
+        val changed = addCollectionMembers(target, entries)
+        if (changed == null) { error = "This collection supports up to 500 media items."; return }
+        if (saveCollections(existing.map { if (it.id == id) changed else it })) {
+            collectionTargets = null; selection = emptySet(); selectionMode = false
+        }
+    }
+    fun removeFromActive(uris: Set<String>) {
+        val existing = collections ?: return
+        val target = activeCollection ?: return
+        if (!canActOnMedia() || exactMediaSelection(items, uris, MAX_COLLECTION_MEMBERS) == null) return
+        if (saveCollections(existing.map { if (it.id == target.id) removeCollectionMembers(it, uris) else it })) {
+            selection = emptySet(); selectionMode = false; opened = null
+        }
+    }
+    fun setActiveCover(uri: String) {
+        val target = activeCollection ?: return
+        val existing = collections ?: return
+        if (!canActOnMedia() || exactMediaSelection(items, setOf(uri)) == null) return
+        saveCollections(existing.map { if (it.id == target.id) it.copy(cover = uri) else it })
+    }
+    if (collectionTargets != null && !collectionCreate && canActOnMedia() && collections != null) {
+        AlertDialog(onDismissRequest = { collectionTargets = null }, title = { Text("Add to collection") },
+            text = { Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                Text("References only. Original files are not copied or moved.", style = MaterialTheme.typography.bodySmall)
+                TextButton(enabled = collections!!.size < MAX_COLLECTIONS, onClick = { collectionCreate = true }) { Text("New collection") }
+                collections!!.forEach { value ->
+                    GallerySettingRow(GalleryGlyph.Collection, value.title, "${value.members.size} references", onClick = { addToCollection(value.id) })
+                }
+            } }, confirmButton = { TextButton(onClick = { collectionTargets = null }) { Text("Cancel") } })
+    }
+    if ((collectionCreate || collectionRename != null) && foreground && collections != null) {
+        val editing = collectionRename
+        val valid = titleAvailable(collectionName.trim(), collections!!, editing)
+        AlertDialog(onDismissRequest = { collectionCreate = false; collectionRename = null; collectionName = "" },
+            title = { Text(if (editing == null) "New collection" else "Rename collection") },
+            text = { Column {
+                OutlinedTextField(collectionName, { collectionName = it.take(64) }, singleLine = true, label = { Text("Collection name") })
+                Text("Organize existing photos and videos without copying them.", style = MaterialTheme.typography.bodySmall)
+            } }, confirmButton = { TextButton(enabled = valid, onClick = {
+                val existing = collections!!
+                if (editing != null) {
+                    if (saveCollections(existing.map { if (it.id == editing) it.copy(title = collectionName.trim()) else it })) collectionRename = null
+                } else {
+                    val created = newCollection(collectionName.trim(), existing)
+                    val targets = collectionTargets
+                    val complete = if (targets == null) created else {
+                        val entries = exactMediaSelection(items, targets, MAX_COLLECTION_MEMBERS)
+                        if (created != null && canActOnMedia() && entries != null && targets.none { it in hidden || it in archived })
+                            addCollectionMembers(created, entries) else null
+                    }
+                    if (complete == null) error = "Collection or media selection is no longer available."
+                    else if (saveCollections(existing + complete)) {
+                        collectionCreate = false
+                        if (targets != null) {
+                            collectionTargets = null; selection = emptySet(); selectionMode = false
+                        }
+                    }
+                }
+                collectionName = ""
+            }) { Text(if (editing == null) "Create" else "Save") } },
+            dismissButton = { TextButton(onClick = { collectionCreate = false; collectionRename = null; collectionName = "" }) { Text("Cancel") } })
+    }
+    collectionDelete?.let { id ->
+        val target = collections?.firstOrNull { it.id == id }
+        if (target != null && foreground) AlertDialog(onDismissRequest = { collectionDelete = null },
+            title = { Text("Delete collection?") }, text = { Text("Remove “${target.title}” and its local references? All original photos and videos stay unchanged.") },
+            confirmButton = { TextButton(onClick = {
+                if (saveCollections(collections!!.filterNot { it.id == id })) { collectionDelete = null; navigate("Collections") }
+            }) { Text("Delete collection") } },
+            dismissButton = { TextButton(onClick = { collectionDelete = null }) { Text("Cancel") } })
     }
     if (clearFavoritesConfirm && foreground && tab == "Settings") {
         AlertDialog(onDismissRequest = { clearFavoritesConfirm = false },
@@ -583,6 +698,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                 onSelect = { contextUri = null; selectionMode = true; selection = setOf(entry.uri) },
                 archiveLabel = if (entry.uri in archived) "Unarchive" else "Archive",
                 onArchive = if (!isHidden) ({ setArchived(setOf(entry.uri), entry.uri !in archived) }) else null,
+                onCollection = if (!isHidden && entry.uri !in archived) ({ contextUri = null; chooseCollection(setOf(entry.uri)) }) else null,
                 onDetails = { contextUri = null; contextDetailsUri = entry.uri },
                 onShare = { contextUri = null; pendingShare = setOf(entry.uri) },
                 onEdit = if (!entry.video && Build.VERSION.SDK_INT >= 29) ({ contextUri = null; editorUri = entry.uri }) else null,
@@ -612,9 +728,9 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         }
     }
     val viewerActive = current != null
-    val canSearch = !viewerActive && !selectionMode && tab != "Trash" && tab != "Settings" && tab != "Library storage" && (photos || videos)
-    val canSelect = canActOnMedia() && !viewerActive && visible.isNotEmpty() && (tab in listOf("Photos", "Favorites", "Hidden media", "Archive") || (tab == "Albums" && album != null))
-    val canBack = viewerActive || selectionMode || album != null || searchOpen || tab == "Trash" || tab == "Hidden media" || tab == "Archive" || tab == "Library storage"
+    val canSearch = !viewerActive && !selectionMode && tab != "Trash" && tab != "Settings" && tab != "Library storage" && tab != "Collections" && (photos || videos)
+    val canSelect = canActOnMedia() && !viewerActive && visible.isNotEmpty() && (tab in listOf("Photos", "Favorites", "Hidden media", "Archive", "Collection") || (tab == "Albums" && album != null))
+    val canBack = viewerActive || selectionMode || album != null || searchOpen || tab in listOf("Trash", "Hidden media", "Archive", "Library storage", "Collections", "Collection")
     BackHandler(canBack || tab == "Settings") { back() }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -641,6 +757,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                         Text(when {
                             selectionMode -> "${selection.size} selected"
                             current != null -> current.name
+                            tab == "Collection" && activeCollection != null -> activeCollection.title
                             albumTitle != null -> albumTitle
                             else -> tab
                         }, style = MaterialTheme.typography.titleLarge,
@@ -667,6 +784,13 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                                     onClick = { selectionMenu = false; batchHideTargets = selection.toSet() })
                                 if (tab != "Hidden media") DropdownMenuItem(text = { Text(if (tab == "Archive") "Unarchive" else "Archive") },
                                     leadingIcon = { GalleryIcon(GalleryGlyph.Archive) }, onClick = { selectionMenu = false; setArchived(selection, tab != "Archive") })
+                                if (tab != "Hidden media" && tab != "Archive") DropdownMenuItem(text = { Text("Add to collection") },
+                                    leadingIcon = { GalleryIcon(GalleryGlyph.Collection) }, onClick = { selectionMenu = false; chooseCollection(selection) })
+                                if (tab == "Collection") {
+                                    DropdownMenuItem(text = { Text("Remove from collection") }, onClick = { selectionMenu = false; removeFromActive(selection) })
+                                    DropdownMenuItem(text = { Text("Set collection cover") }, enabled = selection.size == 1,
+                                        onClick = { selectionMenu = false; selection.singleOrNull()?.let(::setActiveCover) })
+                                }
                                 HorizontalDivider()
                                 DropdownMenuItem(text = { Text("Share originals") }, onClick = { selectionMenu = false; pendingShare = selection })
                                 if (Build.VERSION.SDK_INT >= 29) DropdownMenuItem(text = { Text("Copy to album") }, onClick = {
@@ -711,6 +835,12 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                                     DropdownMenuItem(text = { Text("Delete album…", color = if (albumTrashAvailable) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) },
                                         enabled = albumTrashAvailable, onClick = { libraryMenu = false; key?.let(::requestAlbumTrash) })
                                     if (!fullLibraryAccess()) DropdownMenuItem(text = { Text("Full media access required for album deletion") }, enabled = false, onClick = {})
+                                }
+                                if (tab == "Collection" && activeCollection != null) {
+                                    DropdownMenuItem(text = { Text("Rename collection") }, onClick = {
+                                        libraryMenu = false; collectionName = activeCollection.title; collectionRename = activeCollection.id
+                                    })
+                                    DropdownMenuItem(text = { Text("Delete collection…") }, onClick = { libraryMenu = false; collectionDelete = activeCollection.id })
                                 }
                                 if (tab != "Settings")
                                     DropdownMenuItem(text = { Text("Settings") }, onClick = { navigate("Settings") })
@@ -786,6 +916,12 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                                     })
                                 if (current.uri !in hidden) DropdownMenuItem(text = { Text(if (current.uri in archived) "Unarchive" else "Archive") },
                                     leadingIcon = { GalleryIcon(GalleryGlyph.Archive) }, onClick = { viewerMenu = false; setArchived(setOf(current.uri), current.uri !in archived) })
+                                if (current.uri !in hidden && current.uri !in archived) DropdownMenuItem(text = { Text("Add to collection") },
+                                    leadingIcon = { GalleryIcon(GalleryGlyph.Collection) }, onClick = { viewerMenu = false; slideshow = false; chooseCollection(setOf(current.uri)) })
+                                if (tab == "Collection") {
+                                    DropdownMenuItem(text = { Text("Set collection cover") }, onClick = { viewerMenu = false; setActiveCover(current.uri) })
+                                    DropdownMenuItem(text = { Text("Remove from collection") }, onClick = { viewerMenu = false; removeFromActive(setOf(current.uri)) })
+                                }
                                 DropdownMenuItem(text = { Text("Media details") }, onClick = {
                                     viewerMenu = false; slideshow = false; viewerDetails = true
                                 })
@@ -832,6 +968,12 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                         HorizontalDivider()
                     }
                 }
+            } else if (tab == "Collections") {
+                CollectionLibraryScreen(collections, if (ready && foreground) items else emptyList(),
+                    onCreate = { collectionName = ""; collectionCreate = true },
+                    onOpen = { id -> navigate("Collection"); collectionId = id },
+                    onRename = { value -> collectionName = value.title; collectionRename = value.id },
+                    onDelete = { collectionDelete = it.id })
             } else if (tab == "Library storage") {
                 LibraryStorageScreen(if (ready && foreground && !loading && error == null) items else emptyList(),
                     ready && foreground && !loading && error == null, fullLibraryAccess(), onOpen = { opened = it.uri })
@@ -888,6 +1030,13 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                 if (loading || !ready) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (tab == "Hidden media") Text("Hidden in Gallery only. Other apps may still show these files.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                 if (tab == "Albums" && album == null) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        GalleryIcon(GalleryGlyph.Collection)
+                        Spacer(Modifier.width(12.dp))
+                        Text("Collections", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        TextButton(onClick = { navigate("Collections") }) { Text("Open") }
+                    }
+                    HorizontalDivider()
                     val groups = remember(visible) { groupAlbums(visible) }
                     if (groups.isEmpty() && !loading && ready) GalleryEmpty("No albums", "Albums appear when media is available.", Modifier.weight(1f))
                     else LazyVerticalGrid(GridCells.Adaptive(144.dp), Modifier.weight(1f),
@@ -922,7 +1071,9 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                     }
                 } else {
                     if (visible.isEmpty() && !loading && ready) {
-                        if (tab == "Archive" && query.isBlank()) {
+                        if (tab == "Collection" && query.isBlank()) {
+                            GalleryEmpty("No accessible collection media", "Add visible photos or videos using Add to collection. Hidden, archived or changed files are not shown.", Modifier.weight(1f), glyph = GalleryGlyph.Collection)
+                        } else if (tab == "Archive" && query.isBlank()) {
                             GalleryEmpty("No archived media", "Select items and choose Archive to keep them out of the main library.", Modifier.weight(1f), glyph = GalleryGlyph.Archive)
                         } else if (tab == "Hidden media" && query.isBlank()) {
                             GalleryEmpty("No accessible hidden media", "Long-press an item and choose Hide in Gallery.", Modifier.weight(1f), glyph = GalleryGlyph.Hide)
