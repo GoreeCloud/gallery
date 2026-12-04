@@ -297,7 +297,11 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         )
     }
     val activeFilter = if (tab == "Favorites") MediaFilter.Favorites else filter
-    val visible = remember(items, query, activeFilter, favorites, album) { filterMedia(items, query, activeFilter, favorites, album) }
+    val filtered = remember(items, query, activeFilter, favorites, album) { filterMedia(items, query, activeFilter, favorites, album) }
+    // The viewer, slideshow and timeline share the same ordering, including unknown dates.
+    val visible = remember(filtered, timelineOrder) {
+        orderedMediaDays(groupByDay(filtered, ZoneId.systemDefault()), timelineOrder).flatMap { it.entries }
+    }
     val current = remember(items, opened) { items.firstOrNull { it.uri == opened } }
     val albumTrashContext by rememberUpdatedState(Triple(revision, foreground, tab))
     val latestHidden by rememberUpdatedState(hidden)
@@ -825,7 +829,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                                 Modifier.weight(1f))
                         } else GalleryEmpty("No matching media", "Try another filter or search.", Modifier.weight(1f))
                     }
-                    val days = remember(visible, timelineOrder) { orderedMediaDays(groupByDay(visible, ZoneId.systemDefault()), timelineOrder) }
+                    val days = remember(filtered, timelineOrder) { orderedMediaDays(groupByDay(filtered, ZoneId.systemDefault()), timelineOrder) }
                     val gap = if (tab == "Photos") photoSpacing.gapDp.dp else 3.dp
                     if (days.isNotEmpty()) LazyVerticalGrid(GridCells.Adaptive(density.cellDp.dp), Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = gap, vertical = 1.dp),
