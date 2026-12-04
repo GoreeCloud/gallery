@@ -255,3 +255,22 @@ private fun MediaContextRow(glyph: GalleryGlyph, label: String, onClick: () -> U
         }
     }
 }
+
+internal fun galleryItemCount(count: Int): String = if (count == 1) "1 item" else "$count items"
+
+@Composable
+internal fun GalleryChoiceDialog(title: String, choices: List<String>, selectedIndex: Int, onDismiss: () -> Unit, onSelect: (Int) -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(title) },
+        text = {
+            Column(Modifier.selectableGroup()) {
+                choices.forEachIndexed { index, label ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+                        selected = selectedIndex == index, role = Role.RadioButton, onClick = { onSelect(index) }),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        RadioButton(selected = selectedIndex == index, onClick = null)
+                        Text(label)
+                    }
+                }
+            }
+        }, confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}

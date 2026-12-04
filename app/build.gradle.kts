@@ -9,8 +9,8 @@ android {
         applicationId = "com.goreecloud.gallery"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "0.1.20-dev"
+        versionCode = 22
+        versionName = "0.1.21-dev"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
