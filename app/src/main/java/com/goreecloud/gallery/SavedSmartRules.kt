@@ -46,7 +46,7 @@ internal fun decodeSavedRules(records: Set<String>): List<SavedSmartRule>? = run
 }.getOrNull()
 
 /** Always receive the currently authorized and visible snapshot; never store a result or a media reference. */
-internal fun savedRuleMedia(rule: SavedSmartRule?, visible: List<MediaEntry>, tags: List<VirtualCollection>?, zone: ZoneId): List<MediaEntry> {
+internal fun savedRuleMedia(rule: SavedSmartRule?, visible: List<MediaEntry>, tags: List<VirtualCollection>?, zone: ZoneId, annotations: Map<String, MediaAnnotation>? = null): List<MediaEntry> {
     if (rule == null || !validSavedQuery(rule.query)) return emptyList()
-    return searchMedia(visible, parseMediaSearch(rule.query), tags, zone)
+    return searchMedia(visible, parseMediaSearch(rule.query), tags, zone, annotations)
 }
