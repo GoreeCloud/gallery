@@ -1,0 +1,100 @@
+package com.goreecloud.gallery
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
+
+internal const val MAX_SEARCH_LENGTH = 256
+internal const val MAX_SEARCH_TERMS = 16
+
+internal data class MediaSearchTerm(val key: String?, val value: String)
+internal data class MediaSearch(val terms: List<MediaSearchTerm>, val error: String? = null)
+
+/** Quoted phrases, exact tag names, ISO dates, MIME extensions and minimum MiB. */
+internal fun parseMediaSearch(query: String): MediaSearch {
+    fun invalid(reason: String) = MediaSearch(emptyList(), reason)
+    if (query.length > MAX_SEARCH_LENGTH) return invalid("Search is limited to 256 characters.")
+    val terms = mutableListOf<MediaSearchTerm>()
+    var offset = 0
+    val token = StringBuilder()
+    var quoted = false
+    fun finish(): Boolean {
+        if (token.isEmpty()) return true
+        val text = token.toString()
+        token.clear()
+        val colon = text.indexOf(':')
+        val key = if (colon >= 0) text.substring(0, colon).lowercase(Locale.ROOT) else null
+        val value = if (colon >= 0) text.substring(colon + 1) else text
+        if (value.isBlank()) return false
+        when (key) {
+            null -> Unit
+            "tag" -> if (!validCollectionTitle(value)) return false
+            "type" -> if (value.lowercase(Locale.ROOT) !in setOf("photo","video","gif","png","jpeg","jpg","webp","mp4","heic","heif")) return false
+            "after", "before" -> if (!value.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")) || runCatching { LocalDate.parse(value) }.isFailure) return false
+            "minmb" -> if (value.toLongOrNull()?.let { it in 0..1000000 } != true) return false
+            else -> return false
+        }
+        terms += MediaSearchTerm(key, value)
+        return terms.size <= MAX_SEARCH_TERMS
+    }
+    while (offset < query.length) {
+        val ch = query[offset++]
+        when {
+            ch == '"' -> quoted = !quoted
+            ch.isWhitespace() && !quoted -> if (!finish()) return invalid("Check the search filters or number of terms.")
+            ch.isISOControl() -> return invalid("Unsupported search character.")
+            else -> token.append(ch)
+        }
+    }
+    if (quoted) return invalid("Close the quoted phrase.")
+    if (!finish()) return invalid("Check the search filters or number of terms.")
+    return MediaSearch(terms)
+}
+
+/** The caller supplies only the current permission- and visibility-scoped snapshot. */
+internal fun searchMedia(items: List<MediaEntry>, search: MediaSearch, tags: List<VirtualCollection>?, zone: ZoneId): List<MediaEntry> {
+    if (search.error != null) return emptyList()
+    if (search.terms.isEmpty()) return items
+    // Never expose a tag from a stale/reused URI; only resolve tags explicitly requested.
+    val requestedTags = search.terms.filter { it.key == "tag" }.map { it.value.lowercase(Locale.ROOT) }.toSet()
+    val matchingTags = tags.orEmpty().filter { it.title.lowercase(Locale.ROOT) in requestedTags }
+    val matches = matchingTags.associate { tag -> tag.title.lowercase(Locale.ROOT) to visibleCollection(tag, items).map { it.uri }.toSet() }
+    return items.filter { entry ->
+        search.terms.all { (key, value) ->
+            when (key) {
+                null -> entry.name.contains(value, true) || entry.album.contains(value, true)
+                "tag" -> entry.uri in matches[value.lowercase(Locale.ROOT)].orEmpty()
+                "type" -> when (val type = value.lowercase(Locale.ROOT)) {
+                    "photo" -> entry.mime.startsWith("image/")
+                    "video" -> entry.video
+                    "jpg", "jpeg" -> entry.mime.equals("image/jpeg", true)
+                    else -> entry.mime.substringAfter('/').equals(type, true)
+                }
+                "after", "before" -> entry.taken > 0 && Instant.ofEpochMilli(entry.taken).atZone(zone).toLocalDate().let {
+                    val day = LocalDate.parse(value)
+                    if (key == "after") !it.isBefore(day) else it.isBefore(day)
+                }
+                "minmb" -> entry.bytes > 0 && entry.bytes >= value.toLong() * 1024L * 1024L
+                else -> false
+            }
+        }
+    }
+}
+
+/** Reuse the validated reference codec. Tags are a separate local namespace, never collections. */
+internal fun changeTag(tags: List<VirtualCollection>, title: String, entries: List<MediaEntry>, add: Boolean): List<VirtualCollection>? {
+    if (!validCollectionTitle(title) || entries.isEmpty() || entries.size > MAX_COLLECTION_MEMBERS) return null
+    val existing = tags.firstOrNull { it.title.equals(title, true) }
+    val updated = if (add) {
+        val target = existing ?: newCollection(title, tags) ?: return null
+        addCollectionMembers(target, entries) ?: return null
+    } else {
+        if (existing == null) return tags
+        // Do not remove a stale association from a different metadata identity.
+        val matching = visibleCollection(existing, entries).map { it.uri }.toSet()
+        removeCollectionMembers(existing, matching)
+    }
+    val result = (tags.filterNot { it.id == updated.id } + updated).filter { it.members.isNotEmpty() }
+    return result.takeIf { validCollections(it) }
+}

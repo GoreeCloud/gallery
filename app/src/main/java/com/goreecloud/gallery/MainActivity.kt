@@ -132,6 +132,11 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     val prefs = remember { activity.getSharedPreferences("gallery-local", 0) }
     val collectionPrefs = remember { activity.getSharedPreferences("gallery-collections-v1", 0) }
     var collections by remember { mutableStateOf(runCatching { decodeCollections(collectionPrefs.getStringSet("records", emptySet())!!.toSet()) }.getOrNull()) }
+    val tagPrefs = remember { activity.getSharedPreferences("gallery-tags-v1", 0) }
+    var tags by remember { mutableStateOf(runCatching { decodeCollections(tagPrefs.getStringSet("records", emptySet())!!.toSet()) }.getOrNull()) }
+    var tagTargets by remember(revision, foreground) { mutableStateOf<Set<String>?>(null) }
+    var tagName by remember { mutableStateOf("") }
+    var searchHelp by remember { mutableStateOf(false) }
     var collectionId by remember { mutableStateOf<String?>(null) }
     var smartRule by remember { mutableStateOf<SmartRule?>(null) }
     val smartToday = remember(revision) { java.time.LocalDate.now() }
@@ -236,7 +241,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         onDispose { if (registered) resolver.unregisterContentObserver(observer) }
     }
     val refreshAllowed = foreground && !copyBusy && !albumTrashBusy && editorUri == null &&
-        copyTargets == null && pendingShare == null && collectionTargets == null &&
+        copyTargets == null && pendingShare == null && collectionTargets == null && tagTargets == null &&
         albumTrashPlan == null && batchHideTargets == null && !loading
     LaunchedEffect(refreshAllowed) {
         if (refreshAllowed) snapshotFlow { mediaChanges }.collect { seen ->
@@ -303,6 +308,31 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         } catch (_: Exception) { error = "Could not request restoration. No permanent deletion was attempted." }
     }
     fun canActOnMedia(): Boolean = ready && foreground && !loading && !copyBusy && !albumTrashBusy
+    fun chooseTags(uris: Set<String>) {
+        if (tags == null || !canActOnMedia() || exactMediaSelection(items, uris, MAX_COLLECTION_MEMBERS) == null ||
+            uris.any { it in hidden || it in archived }) {
+            error = "Select up to 500 accessible, visible items. Tags must be available."
+            return
+        }
+        tagName = ""; tagTargets = uris.toSet()
+    }
+    fun applyTag(add: Boolean) {
+        val targets = tagTargets ?: return
+        val existing = tags ?: return
+        val entries = exactMediaSelection(items, targets, MAX_COLLECTION_MEMBERS)
+        if (!canActOnMedia() || entries == null || targets.any { it in hidden || it in archived }) {
+            tagTargets = null; error = "Media access changed. Select the items again."; return
+        }
+        val changed = changeTag(existing, tagName.trim(), entries, add)
+        if (changed == null) {
+            error = "Invalid tag or local tag limit reached."
+            return
+        }
+        tagPrefs.edit { putStringSet("records", encodeCollections(changed)) }
+        tags = changed.sortedBy { it.title.lowercase(java.util.Locale.ROOT) }
+        tagTargets = null; tagName = ""
+        if (searchOpen) { selection = emptySet(); selectionMode = false }
+    }
     fun saveCollections(next: List<VirtualCollection>): Boolean {
         if (collections == null || !foreground || !validCollections(next)) {
             error = "Collections are unavailable or the local collection limit has been reached."
@@ -435,7 +465,12 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         )
     }
     val activeFilter = if (tab == "Favorites") MediaFilter.Favorites else filter
-    val filtered = remember(items, query, activeFilter, favorites, album) { filterMedia(items, query, activeFilter, favorites, album) }
+    val parsedSearch = remember(query) { parseMediaSearch(query) }
+    val filtered = remember(items, parsedSearch, activeFilter, favorites, album, tags, hidden, archived) {
+        val eligible = filterMedia(items, "", activeFilter, favorites, album)
+        // Tags are deliberately not searchable in the hidden/archive views.
+        searchMedia(eligible, parsedSearch, if (tab == "Hidden media" || tab == "Archive") null else tags, ZoneId.systemDefault())
+    }
     // The viewer, slideshow and timeline share the same ordering, including unknown dates.
     val visible = remember(filtered, timelineOrder) {
         orderedMediaDays(groupByDay(filtered, ZoneId.systemDefault()), timelineOrder).flatMap { it.entries }
@@ -595,6 +630,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         query = ""; searchOpen = false; selection = emptySet(); selectionMode = false; libraryMenu = false; albumTrashPlan = null
         opened = null; editorUri = null; pendingShare = null; copyTargets = null; contextUri = null; contextDetailsUri = null; batchHideTargets = null
         collectionTargets = null; collectionCreate = false; collectionRename = null; collectionDelete = null
+        tagTargets = null; tagName = ""; searchHelp = false
     }
     fun back() {
         when {
@@ -637,6 +673,41 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         val existing = collections ?: return
         if (!canActOnMedia() || exactMediaSelection(items, setOf(uri)) == null) return
         saveCollections(existing.map { if (it.id == target.id) it.copy(cover = uri) else it })
+    }
+    if (tagTargets != null && canActOnMedia() && tags != null) {
+        val targets = tagTargets.orEmpty()
+        val selectedItems = exactMediaSelection(items, targets, MAX_COLLECTION_MEMBERS)
+        val matching = remember(tags, selectedItems) { tags.orEmpty().filter { tag -> visibleCollection(tag, selectedItems.orEmpty()).isNotEmpty() } }
+        AlertDialog(onDismissRequest = { tagTargets = null }, title = { Text("Manage tags") },
+            text = { Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${galleryItemCount(targets.size)} · Local labels only", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(tagName, { tagName = it.take(64) }, singleLine = true, label = { Text("Tag name") })
+                if (matching.isNotEmpty()) {
+                    Text("Existing tags on selection", style = MaterialTheme.typography.labelLarge)
+                    matching.forEach { tag ->
+                        TextButton(onClick = { tagName = tag.title }) { Text(tag.title) }
+                    }
+                }
+                Text("Tagging does not edit original files. Search using tag:Name or tag:\"Family trip\".", style = MaterialTheme.typography.bodySmall)
+                if (selectedItems == null) Text("Media access changed. Cancel and select again.", color = MaterialTheme.colorScheme.error)
+            } },
+            confirmButton = { TextButton(enabled = selectedItems != null && validCollectionTitle(tagName.trim()), onClick = { applyTag(true) }) { Text("Add tag") } },
+            dismissButton = { Row {
+                TextButton(onClick = { tagTargets = null }) { Text("Cancel") }
+                TextButton(enabled = selectedItems != null && matching.any { it.title.equals(tagName.trim(), true) }, onClick = { applyTag(false) }) { Text("Remove tag") }
+            } })
+    }
+    if (searchHelp && foreground && searchOpen) {
+        AlertDialog(onDismissRequest = { searchHelp = false }, title = { Text("Search filters") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Combine terms to narrow results. Dates use the device's local time zone.")
+                Text("tag:\"Family trip\" — exact local tag")
+                Text("type:video or type:jpg — media type")
+                Text("after:2026-01-01 — on or after this date")
+                Text("before:2027-01-01 — earlier than this date")
+                Text("minmb:10 — at least 10 MiB")
+                Text("\"holiday photos\" — matching phrase")
+            } }, confirmButton = { TextButton(onClick = { searchHelp = false }) { Text("Done") } })
     }
     if (collectionTargets != null && !collectionCreate && canActOnMedia() && collections != null) {
         AlertDialog(onDismissRequest = { collectionTargets = null }, title = { Text("Add to collection") },
@@ -768,6 +839,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                 archiveLabel = if (entry.uri in archived) "Unarchive" else "Archive",
                 onArchive = if (!isHidden) ({ setArchived(setOf(entry.uri), entry.uri !in archived) }) else null,
                 onCollection = if (!isHidden && entry.uri !in archived) ({ contextUri = null; chooseCollection(setOf(entry.uri)) }) else null,
+                onTags = if (!isHidden && entry.uri !in archived && tags != null) ({ contextUri = null; chooseTags(setOf(entry.uri)) }) else null,
                 onDetails = { contextUri = null; contextDetailsUri = entry.uri },
                 onShare = { contextUri = null; pendingShare = setOf(entry.uri) },
                 onEdit = if (!entry.video && Build.VERSION.SDK_INT >= 29) ({ contextUri = null; editorUri = entry.uri }) else null,
@@ -808,15 +880,18 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     GalleryIconButton(GalleryGlyph.Back, "Close search", onClick = ::back)
-                    TextField(query, { query = it }, singleLine = true,
-                        placeholder = { Text("Search photos and albums") },
+                    TextField(query, { query = it.take(MAX_SEARCH_LENGTH) }, singleLine = true,
+                        isError = parsedSearch.error != null,
+                        placeholder = { Text("Search media") },
                         modifier = Modifier.weight(1f),
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = MaterialTheme.colorScheme.surface,
                             unfocusedContainerColor = MaterialTheme.colorScheme.surface,
                             focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
                             unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent))
-                    GalleryIconButton(GalleryGlyph.Close, "Clear search", onClick = { query = "" })
+                    if (query.isNotEmpty()) GalleryIconButton(GalleryGlyph.Close, "Clear search", onClick = { query = "" })
+                    else GalleryIconButton(GalleryGlyph.Info, "Search filters", onClick = { searchHelp = true })
+                    if (canSelect) GalleryIconButton(GalleryGlyph.Select, "Select search results", onClick = { selectionMode = true; selection = emptySet() })
                 }
             } else {
                 Row(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 48.dp).padding(horizontal = 8.dp),
@@ -856,6 +931,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                                     leadingIcon = { GalleryIcon(GalleryGlyph.Archive) }, onClick = { selectionMenu = false; setArchived(selection, tab != "Archive") })
                                 if (tab != "Hidden media" && tab != "Archive") DropdownMenuItem(text = { Text("Add to collection") },
                                     leadingIcon = { GalleryIcon(GalleryGlyph.Collection) }, onClick = { selectionMenu = false; chooseCollection(selection) })
+                                if (tab != "Hidden media" && tab != "Archive" && tags != null) DropdownMenuItem(text = { Text("Manage tags") },
+                                    leadingIcon = { GalleryIcon(GalleryGlyph.Edit) }, onClick = { selectionMenu = false; chooseTags(selection) })
                                 if (tab == "Collection") {
                                     DropdownMenuItem(text = { Text("Remove from collection") }, onClick = { selectionMenu = false; removeFromActive(selection) })
                                     DropdownMenuItem(text = { Text("Set collection cover") }, enabled = selection.size == 1,
@@ -982,6 +1059,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                                     leadingIcon = { GalleryIcon(GalleryGlyph.Archive) }, onClick = { viewerMenu = false; setArchived(setOf(current.uri), current.uri !in archived) })
                                 if (current.uri !in hidden && current.uri !in archived) DropdownMenuItem(text = { Text("Add to collection") },
                                     leadingIcon = { GalleryIcon(GalleryGlyph.Collection) }, onClick = { viewerMenu = false; slideshow = false; chooseCollection(setOf(current.uri)) })
+                                if (current.uri !in hidden && current.uri !in archived && tags != null) DropdownMenuItem(text = { Text("Manage tags") },
+                                    leadingIcon = { GalleryIcon(GalleryGlyph.Edit) }, onClick = { viewerMenu = false; slideshow = false; chooseTags(setOf(current.uri)) })
                                 if (tab == "Collection") {
                                     DropdownMenuItem(text = { Text("Set collection cover") }, onClick = { viewerMenu = false; setActiveCover(current.uri) })
                                     DropdownMenuItem(text = { Text("Remove from collection") }, onClick = { viewerMenu = false; removeFromActive(setOf(current.uri)) })
@@ -1141,7 +1220,9 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                     }
                 } else {
                     if (visible.isEmpty() && !loading && ready) {
-                        if (tab == "Smart collection" && query.isBlank()) {
+                        if (parsedSearch.error != null) {
+                            GalleryEmpty("Check search filters", parsedSearch.error ?: "Invalid search", Modifier.weight(1f), glyph = GalleryGlyph.Search)
+                        } else if (tab == "Smart collection" && query.isBlank()) {
                             GalleryEmpty("No matching media", "Media matching this rule will appear automatically. Hidden and archived items are excluded.", Modifier.weight(1f))
                         } else if (tab == "Collection" && query.isBlank()) {
                             GalleryEmpty("No accessible collection media", "Add visible photos or videos using Add to collection. Hidden, archived or changed files are not shown.", Modifier.weight(1f), glyph = GalleryGlyph.Collection)
