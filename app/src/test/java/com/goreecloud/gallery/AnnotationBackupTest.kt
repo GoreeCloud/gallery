@@ -1,0 +1,42 @@
+package com.goreecloud.gallery
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class AnnotationBackupTest {
+    private fun photo(id: Int) = MediaEntry("content://media/external/images/media/$id","Photo$id.jpg","Camera","image/jpeg",0,1048576,100,100)
+    private fun values(entry: MediaEntry, rating: Int = 5) =
+        requireNotNull(changeAnnotation(emptyMap(),entry,rating,"Synthetic private note"))
+    @Test fun encryptedRoundtripAndTamperRejection() {
+        val records = values(photo(1))
+        val password = "synthetic test password".toCharArray()
+        val bytes = encryptAnnotationBackup(records,password)
+        val second = encryptAnnotationBackup(records,password)
+        assertFalse(bytes.contentEquals(second))
+        assertFalse(String(bytes,Charsets.ISO_8859_1).contains("Synthetic private note"))
+        assertEquals(records,decryptAnnotationBackup(bytes,password))
+        assertNull(decryptAnnotationBackup(bytes,"incorrect password".toCharArray()))
+        assertNull(decryptAnnotationBackup(bytes.copyOf().also { it[it.lastIndex]=(it.last().toInt() xor 1).toByte() },password))
+        assertNull(decryptAnnotationBackup(bytes.copyOf().also { it[0]=0 },password))
+        assertNull(decryptAnnotationBackup(ByteArray(MAX_ANNOTATION_BACKUP_BYTES+1),password))
+        password.fill('\u0000')
+    }
+    @Test fun exportAndRestoreRespectScopeAndConflict() {
+        val a = photo(1); val b = photo(2); val c = photo(3)
+        val backup = values(a) + values(b) + values(c)
+        assertEquals(values(a),visibleAnnotationBackup(backup,listOf(a)))
+        val plan = planAnnotationRestore(values(a,2),backup,listOf(a,b,c.copy(bytes=99)))
+        assertEquals(values(b),plan.additions)
+        assertEquals(1,plan.conflicts); assertEquals(1,plan.unavailable)
+        assertFalse(plan.overCapacity)
+        assertEquals(1,planAnnotationRestore(values(a),backup,listOf(a)).unchanged)
+        assertTrue(planAnnotationRestore(emptyMap(),backup,listOf(a,a)).additions.isEmpty())
+    }
+    @Test fun capacityFailsWithoutPartialAdditions() {
+        val current = (1..MAX_ANNOTATIONS).flatMap { values(photo(it)).entries }.associate { it.key to it.value }
+        val new = photo(MAX_ANNOTATIONS+1)
+        val plan = planAnnotationRestore(current,values(new),listOf(new))
+        assertTrue(plan.overCapacity)
+        assertTrue(plan.additions.isEmpty())
+    }
+}
