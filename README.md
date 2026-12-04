@@ -16,7 +16,7 @@ Android SDK 37.1, JDK 21, Gradle 9.4.1 (verify availability). Run:
     gradle :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 
 ## Gates and limitations
-Developer preview. Official product icon, device acceptance, release signing, accessibility and large-library profiling are pending. No installation or deployment until the icon is verified. No advanced editor, hidden vault, duplicate cleanup, cloud sync, face recognition, or centralized MIPS runtime integration. Permission snapshots are hidden until revalidated on resume; physical permission and zoom acceptance remain pending. No real family media used in tests. Android 8/9 preview decoding is downsampled; video thumbnails require Android 10+.
+Developer preview. Official product icon, device acceptance, release signing, accessibility and large-library profiling are pending. No installation or deployment until the icon is verified. No full-resolution or RAW editor, hidden vault, automated duplicate cleanup, cloud sync, face recognition, or centralized MIPS runtime integration. Permission snapshots are hidden until revalidated on resume; physical permission and zoom acceptance remain pending. No real family media used in tests. Android 8/9 preview decoding is downsampled; video thumbnails require Android 10+.
 
 License: MIT, with separately retained upstream UI MIT license. AndroidX and Android SDK retain their respective upstream licenses.
 
@@ -34,3 +34,14 @@ Freeform crop provides independently adjustable percentage trims on all four edg
 
 ### Edit history and local filters
 Undo and redo retain up to 50 preceding edit snapshots in memory for the current editor session. Slider gestures are coalesced; a new edit after undo discards the redo branch. Reset is undoable. Natural, Vivid, Soft, Monochrome, Warm, Cool and Fade presets set tone adjustments without changing crop or orientation. Warmth is independently adjustable. No bitmap history or edit-state persistence; saved output is still an explicit new JPEG copy. Device acceptance remains pending.
+
+### Original comparison (0.1.8-dev candidate)
+View original toggles to a bounded, unedited preview without changing edit history. Editing and save-copy are paused until Return to edits; the original is never written. Returning a continuous slider to its starting value removes the redundant undo step. The preview is not a full-resolution comparison. Hosted and device acceptance for this candidate remain pending until verified.
+
+## Development records
+- [Changelogs](docs/CHANGELOGS.md)
+- [Implemented features](docs/IMPLEMENTED%20FEATURES.md)
+- [Planned features](docs/PLANNED%20FEATURES.md)
+- [Roadmap](docs/ROADMAP.md)
+- [Competitive objectives](docs/COMPETITIVE-OBJECTIVES.md)
+- [Integrations](docs/INTEGRATIONS.md)

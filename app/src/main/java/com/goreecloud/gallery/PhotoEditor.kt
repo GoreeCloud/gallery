@@ -157,13 +157,15 @@ fun PhotoEditor(entry: MediaEntry, onClose: () -> Unit, onSaved: () -> Unit) {
     var history by remember(entry.uri) { mutableStateOf(EditHistory()) }
     val spec = history.current
     var filtersOpen by remember(entry.uri) { mutableStateOf(false) }
+    var showOriginal by remember(entry.uri) { mutableStateOf(false) }
     fun edit(next: EditSpec, gesture: String? = null) {
         history = history.commit(next, gesture)
     }
     fun finishGesture() { history = history.finishGesture() }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val requestedPreview = spec
+    val canEdit = !saving && !showOriginal
+    val requestedPreview = editorPreviewSpec(spec, showOriginal)
     val rendered by produceState<Pair<EditSpec, Bitmap>?>(null, entry.uri, requestedPreview) {
         value = null
         kotlinx.coroutines.delay(120)
@@ -177,18 +179,24 @@ fun PhotoEditor(entry: MediaEntry, onClose: () -> Unit, onSaved: () -> Unit) {
             catch (_: Exception) { null }
         }
     }
-    val preview = rendered?.takeIf { it.first == spec }?.second
+    val preview = rendered?.takeIf { it.first == requestedPreview }?.second
     AlertDialog(
         onDismissRequest = { if (!saving) onClose() },
         title = { Text("Edit photo") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                preview?.let { Image(it.asImageBitmap(), "Edited photo preview", Modifier.fillMaxWidth().height(220.dp), contentScale = ContentScale.Fit) }
+                preview?.let { Image(it.asImageBitmap(), if (showOriginal) "Original photo preview" else "Edited photo preview", Modifier.fillMaxWidth().height(220.dp), contentScale = ContentScale.Fit) }
                     ?: Text("Preview loading or unavailable")
+                TextButton(enabled = !saving && (showOriginal || spec != EditSpec()), onClick = {
+                    filtersOpen = false
+                    finishGesture()
+                    showOriginal = !showOriginal
+                }) { Text(if (showOriginal) "Return to edits" else "View original") }
+                if (showOriginal) Text("Original preview — editing paused", style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = spec.quarterTurns != 0, enabled = !saving, onClick = { edit(spec.rotate()) }, label = { Text("Rotate") })
-                    FilterChip(selected = spec.mirror, enabled = !saving, onClick = { edit(spec.flip()) }, label = { Text("Flip") })
-                    TextButton(enabled = !saving, onClick = {
+                    FilterChip(selected = spec.quarterTurns != 0, enabled = canEdit, onClick = { edit(spec.rotate()) }, label = { Text("Rotate") })
+                    FilterChip(selected = spec.mirror, enabled = canEdit, onClick = { edit(spec.flip()) }, label = { Text("Flip") })
+                    TextButton(enabled = canEdit, onClick = {
                         val next = CropRatio.entries[(spec.cropRatio.ordinal + 1) % CropRatio.entries.size]
                         edit(spec.copy(square = false, ratio = next, freeform = FreeformCrop()))
                     }) { Text(spec.cropRatio.label) }
@@ -196,25 +204,25 @@ fun PhotoEditor(entry: MediaEntry, onClose: () -> Unit, onSaved: () -> Unit) {
                 Text("Crop ratio: " + spec.cropRatio.label + " (tap ratio to change)")
                 if (spec.cropRatio == CropRatio.Freeform) {
                     Text("Adjust each edge; rotate or flip resets the crop.")
-                    CropEdgeSlider("Left", spec.freeform.left, 100 - spec.freeform.right - 10, !saving, ::finishGesture) {
+                    CropEdgeSlider("Left", spec.freeform.left, 100 - spec.freeform.right - 10, canEdit, ::finishGesture) {
                         edit(history.current.copy(freeform = history.current.freeform.copy(left = it)), "left")
                     }
-                    CropEdgeSlider("Right", spec.freeform.right, 100 - spec.freeform.left - 10, !saving, ::finishGesture) {
+                    CropEdgeSlider("Right", spec.freeform.right, 100 - spec.freeform.left - 10, canEdit, ::finishGesture) {
                         edit(history.current.copy(freeform = history.current.freeform.copy(right = it)), "right")
                     }
-                    CropEdgeSlider("Top", spec.freeform.top, 100 - spec.freeform.bottom - 10, !saving, ::finishGesture) {
+                    CropEdgeSlider("Top", spec.freeform.top, 100 - spec.freeform.bottom - 10, canEdit, ::finishGesture) {
                         edit(history.current.copy(freeform = history.current.freeform.copy(top = it)), "top")
                     }
-                    CropEdgeSlider("Bottom", spec.freeform.bottom, 100 - spec.freeform.top - 10, !saving, ::finishGesture) {
+                    CropEdgeSlider("Bottom", spec.freeform.bottom, 100 - spec.freeform.top - 10, canEdit, ::finishGesture) {
                         edit(history.current.copy(freeform = history.current.freeform.copy(bottom = it)), "bottom")
                     }
                 }
-                AdjustmentSlider("Brightness", spec.brightness, !saving, ::finishGesture) { edit(history.current.copy(brightness = it), "brightness") }
-                AdjustmentSlider("Contrast", spec.contrast, !saving, ::finishGesture) { edit(history.current.copy(contrast = it), "contrast") }
-                AdjustmentSlider("Saturation", spec.saturation, !saving, ::finishGesture) { edit(history.current.copy(saturation = it), "saturation") }
-                AdjustmentSlider("Warmth", spec.warmth, !saving, ::finishGesture) { edit(history.current.copy(warmth = it), "warmth") }
+                AdjustmentSlider("Brightness", spec.brightness, canEdit, ::finishGesture) { edit(history.current.copy(brightness = it), "brightness") }
+                AdjustmentSlider("Contrast", spec.contrast, canEdit, ::finishGesture) { edit(history.current.copy(contrast = it), "contrast") }
+                AdjustmentSlider("Saturation", spec.saturation, canEdit, ::finishGesture) { edit(history.current.copy(saturation = it), "saturation") }
+                AdjustmentSlider("Warmth", spec.warmth, canEdit, ::finishGesture) { edit(history.current.copy(warmth = it), "warmth") }
                 Box {
-                    OutlinedButton(enabled = !saving, onClick = { filtersOpen = true }) {
+                    OutlinedButton(enabled = canEdit, onClick = { filtersOpen = true }) {
                         Text("Filter: " + (PhotoFilter.entries.firstOrNull { it.matches(spec) }?.label ?: "Custom"))
                     }
                     DropdownMenu(expanded = filtersOpen, onDismissRequest = { filtersOpen = false }) {
@@ -227,9 +235,9 @@ fun PhotoEditor(entry: MediaEntry, onClose: () -> Unit, onSaved: () -> Unit) {
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(enabled = !saving && history.past.isNotEmpty(), onClick = { history = history.undo() }) { Text("Undo") }
-                    TextButton(enabled = !saving && history.future.isNotEmpty(), onClick = { history = history.redo() }) { Text("Redo") }
-                    TextButton(enabled = !saving && spec != EditSpec(), onClick = { edit(EditSpec()) }) { Text("Reset") }
+                    TextButton(enabled = canEdit && history.past.isNotEmpty(), onClick = { history = history.undo() }) { Text("Undo") }
+                    TextButton(enabled = canEdit && history.future.isNotEmpty(), onClick = { history = history.redo() }) { Text("Redo") }
+                    TextButton(enabled = canEdit && spec != EditSpec(), onClick = { edit(EditSpec()) }) { Text("Reset") }
                 }
                 Text("Saves a new JPEG (up to 2048 pixels on the longest edge) in Pictures/GoreeCloud Gallery. Original remains unchanged. Transparency, animation and original embedded metadata are not preserved.", style = MaterialTheme.typography.bodySmall)
                 if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -237,7 +245,7 @@ fun PhotoEditor(entry: MediaEntry, onClose: () -> Unit, onSaved: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(enabled = !saving && preview != null && spec != EditSpec(), onClick = {
+            TextButton(enabled = canEdit && preview != null && spec != EditSpec(), onClick = {
                 saving = true
                 error = null
                 val requested = spec
