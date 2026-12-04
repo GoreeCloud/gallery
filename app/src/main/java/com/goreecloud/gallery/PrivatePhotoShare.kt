@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.os.Build
+import androidx.core.graphics.createBitmap
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import java.io.DataInputStream
@@ -78,7 +79,8 @@ internal fun cleanExpiredPrivateShares(context: Context, now: Long = System.curr
 
 /** Only new pixels are written; original bytes, names and embedded metadata are never copied. */
 internal fun preparePrivatePhoto(context: Context, entry: MediaEntry): File {
-    require(Build.VERSION.SDK_INT >= 28 && privateShareSupported(entry))
+    if (Build.VERSION.SDK_INT < 28) error("Private photo sharing requires Android 9 or later")
+    require(privateShareSupported(entry))
     cleanExpiredPrivateShares(context)
     val dir = shareDirectory(context)
     check(dir.isDirectory || dir.mkdir())
@@ -96,7 +98,7 @@ internal fun preparePrivatePhoto(context: Context, entry: MediaEntry): File {
         }
         try {
             require(decoded.width in 1..PRIVATE_SHARE_EDGE && decoded.height in 1..PRIVATE_SHARE_EDGE)
-            val pixels = Bitmap.createBitmap(decoded.width,decoded.height,Bitmap.Config.ARGB_8888)
+            val pixels = createBitmap(decoded.width,decoded.height,Bitmap.Config.ARGB_8888)
             try {
                 pixels.density = Bitmap.DENSITY_NONE
                 Canvas(pixels).drawBitmap(decoded,0f,0f,null)
