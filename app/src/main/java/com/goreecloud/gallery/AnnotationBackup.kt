@@ -1,5 +1,7 @@
 package com.goreecloud.gallery
 
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.security.SecureRandom
@@ -35,15 +37,19 @@ private fun backupCipher(mode: Int, password: CharArray, header: ByteArray): Cip
 /** Caller must supply only currently authorized visible media, never a raw preference dump. */
 internal fun visibleAnnotationBackup(values: Map<String, MediaAnnotation>, visible: List<MediaEntry>): Map<String,MediaAnnotation> {
     require(validAnnotations(values))
-    return visible.mapNotNull { entry -> annotationFor(entry,values)?.let { entry.uri to it } }.toMap()
+    return visible.groupBy { it.uri }.values.mapNotNull { matches ->
+        val entry = matches.singleOrNull() ?: return@mapNotNull null
+        annotationFor(entry,values)?.let { entry.uri to it }
+    }.toMap()
 }
 
 internal fun encryptAnnotationBackup(values: Map<String,MediaAnnotation>, password: CharArray): ByteArray {
     val payload = encodeAnnotations(values).sorted().joinToString("\n").toByteArray(Charsets.UTF_8)
-    require(payload.size <= MAX_PAYLOAD)
-    val header = ByteArray(HEADER_BYTES).also { SecureRandom().nextBytes(it); backupMagic.copyInto(it) }
-    return try { header + backupCipher(Cipher.ENCRYPT_MODE,password,header).doFinal(payload) }
-    finally { payload.fill(0) }
+    return try {
+        require(payload.size <= MAX_PAYLOAD)
+        val header = ByteArray(HEADER_BYTES).also { SecureRandom().nextBytes(it); backupMagic.copyInto(it) }
+        header + backupCipher(Cipher.ENCRYPT_MODE,password,header).doFinal(payload)
+    } finally { payload.fill(0) }
 }
 
 internal fun decryptAnnotationBackup(bytes: ByteArray,password: CharArray): Map<String,MediaAnnotation>? = runCatching {
@@ -87,4 +93,45 @@ internal fun planAnnotationRestore(current: Map<String,MediaAnnotation>, backup:
     }
     val overCapacity = current.size + additions.size > MAX_ANNOTATIONS
     return AnnotationRestorePlan(if (overCapacity) emptyMap() else additions.toMap(),unchanged,conflicts,unavailable,overCapacity)
+}
+
+/** Caller owns the stream and closes it. Never trust a provider's reported size or available(). */
+internal fun readBoundedAnnotationBackup(input: InputStream): ByteArray {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    var total = 0
+    while (true) {
+        val count = input.read(buffer,0,minOf(buffer.size,MAX_ANNOTATION_BACKUP_BYTES - total + 1))
+        if (count == -1) break
+        require(count > 0 && count <= buffer.size && count <= MAX_ANNOTATION_BACKUP_BYTES - total) {
+            "Invalid or oversized annotation backup"
+        }
+        out.write(buffer,0,count)
+        total += count
+    }
+    require(total >= HEADER_BYTES+16) { "Truncated annotation backup" }
+    return out.toByteArray()
+}
+
+/** In-memory preparation only. No persistent write or permission acquisition. */
+internal data class PreparedAnnotationRestore internal constructor(
+    internal val original: Map<String,MediaAnnotation>,
+    internal val backup: Map<String,MediaAnnotation>,
+    val plan: AnnotationRestorePlan
+)
+internal fun prepareAnnotationRestore(current: Map<String,MediaAnnotation>, backup: Map<String,MediaAnnotation>,
+    visible: List<MediaEntry>): PreparedAnnotationRestore =
+    PreparedAnnotationRestore(current.toMap(),backup.toMap(),planAnnotationRestore(current,backup,visible))
+
+/**
+ * Re-evaluate at confirmation using a freshly authorized visible snapshot.
+ * Any changed plan or changed local store invalidates the preview. Caller must
+ * serialize all writers and durably persist/read back the returned map.
+ */
+internal fun confirmedAnnotationRestore(prepared: PreparedAnnotationRestore,
+    current: Map<String,MediaAnnotation>, visible: List<MediaEntry>): Map<String,MediaAnnotation>? {
+    if (current != prepared.original || !validAnnotations(current)) return null
+    val fresh = planAnnotationRestore(current,prepared.backup,visible)
+    if (fresh != prepared.plan || fresh.overCapacity || fresh.additions.isEmpty()) return null
+    return (current + fresh.additions).takeIf(::validAnnotations)
 }
