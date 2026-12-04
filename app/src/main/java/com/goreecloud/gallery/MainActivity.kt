@@ -463,7 +463,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             selection.isNotEmpty() -> selection = emptySet()
             searchOpen -> { searchOpen = false; query = "" }
             album != null -> album = null
-            tab == "Hidden media" || tab == "Trash" -> navigate("Settings")
+            tab == "Hidden media" || tab == "Trash" || tab == "Library storage" -> navigate("Settings")
             tab == "Settings" -> navigate("Photos")
         }
     }
@@ -555,8 +555,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         }
     }
     val viewerActive = current != null
-    val canSearch = !viewerActive && selection.isEmpty() && tab != "Trash" && tab != "Settings" && (photos || videos)
-    val canBack = viewerActive || selection.isNotEmpty() || album != null || searchOpen || tab == "Trash" || tab == "Hidden media"
+    val canSearch = !viewerActive && selection.isEmpty() && tab != "Trash" && tab != "Settings" && tab != "Library storage" && (photos || videos)
+    val canBack = viewerActive || selection.isNotEmpty() || album != null || searchOpen || tab == "Trash" || tab == "Hidden media" || tab == "Library storage"
     BackHandler(canBack || tab == "Settings") { back() }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -737,6 +737,9 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                         HorizontalDivider()
                     }
                 }
+            } else if (tab == "Library storage") {
+                LibraryStorageScreen(if (ready && foreground && !loading && error == null) items else emptyList(),
+                    ready && foreground && !loading && error == null, fullLibraryAccess(), onOpen = { opened = it.uri })
             } else if (tab == "Settings") {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                     Text("Appearance", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
@@ -759,6 +762,9 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                     GallerySettingRow(GalleryGlyph.Shield, "Media access",
                         when { partial -> "Selected or mixed access"; photos || videos -> "Granted"; else -> "Not granted" },
                         onClick = { request.launch(activity.permissions()) })
+                    HorizontalDivider()
+                    GallerySettingRow(GalleryGlyph.Storage, "Library storage", "Media sizes and largest files",
+                        enabled = ready && foreground && !loading && error == null && (photos || videos), onClick = { navigate("Library storage") })
                     HorizontalDivider()
                     GallerySettingRow(GalleryGlyph.Duplicates, "Exact duplicates", "Read-only local review",
                         enabled = ready && foreground && !copyBusy && items.isNotEmpty(), onClick = { duplicatesOpen = true })

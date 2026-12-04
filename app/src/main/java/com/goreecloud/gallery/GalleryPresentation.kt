@@ -31,7 +31,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-internal enum class GalleryGlyph { Photos, Favorite, More, Back, Next, Search, Close, Grid, Share, Edit, Shield, Settings, Play, Duplicates, ClearFavorite, Adjust, Crop, Filters, Chevron, Trash, Hide, Show, Info, Select, Copy, Spacing, Sort }
+internal enum class GalleryGlyph { Photos, Favorite, More, Back, Next, Search, Close, Grid, Share, Edit, Shield, Settings, Play, Duplicates, ClearFavorite, Adjust, Crop, Filters, Chevron, Trash, Hide, Show, Info, Select, Copy, Spacing, Sort, Storage }
 
 internal fun galleryDayLabel(day: LocalDate?, today: LocalDate = LocalDate.now()): String = when (day) {
     null -> "Unknown date"
@@ -69,6 +69,7 @@ internal fun GalleryIcon(glyph: GalleryGlyph, modifier: Modifier = Modifier, tin
         GalleryGlyph.Copy -> R.drawable.gallery_glyph_duplicates
         GalleryGlyph.Spacing -> R.drawable.gallery_glyph_spacing
         GalleryGlyph.Sort -> R.drawable.gallery_glyph_sort
+        GalleryGlyph.Storage -> R.drawable.gallery_glyph_storage
         else -> null
     }
     if (resource != null) {
