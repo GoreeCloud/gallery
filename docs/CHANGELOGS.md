@@ -4,7 +4,8 @@ All versions below are development previews, not published Stable releases.
 
 | Version | Source milestone | Change |
 | --- | --- | --- |
-| 0.1.12-dev (candidate) | December 4, 2026 | Exact no-op gesture history restoration, legacy backup defense, KTX modernization, three regression tests; CI pending. |
+| 0.1.13-dev (candidate) | December 4, 2026 | Two-request thumbnail concurrency limit, provider cancellation, background preview clearing and two concurrency tests; CI pending. |
+| 0.1.12-dev | December 4, 2026, PR #13 | Exact no-op gesture history restoration, legacy backup defense, KTX modernization, three regression tests; hosted run 47376861157 passed; merged at 91e6f9c1e5390c5fcdf3b16486eb21dda58e0e74. |
 | 0.1.11-dev | December 4, 2026, PR #12 | Compact contextual viewer, explicit media details, honest missing-metadata labels and regression tests; exact-head run 47375439031 passed; merged at b462b8f81a8909e35fd73211e68a1dad5bd85c0d. Device acceptance pending. |
 | 0.1.10-dev | December 4, 2026, PR #11 | Founder-approved Mosaic Stack source, adaptive/legacy launcher vectors, pinned geometry and rights checks. Hosted run 47374572122 passed; merged at 6962b088bed44b69ad884699cc94cae41c2c5077. Device acceptance pending. |
 | 0.1.9-dev | December 4, 2026, PR #10 | Flat album/trash rows, compact grid-density menu, deterministic album cover, contextual Back; regression test. Exact PR head hosted run 47373529014 passed; merged at b066cb09695a4c82053025f24fe1c7ebd9ea9e60. Visual/device acceptance pending. |

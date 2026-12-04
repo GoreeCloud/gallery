@@ -47,8 +47,11 @@ Approved Mosaic Stack source is pinned to brand-assets commit cf65a324f80e5178c0
 ### Immersive viewer refinement (0.1.11-dev)
 Media details move into an explicit scrollable dialog. Share and Edit remain immediately accessible; album copying, system-confirmed trash, and slideshow controls move into More. Stop slideshow remains directly visible. The details and menu reset on media, permission revision and foreground changes; missing capture dates, dimensions and byte counts are shown as unavailable rather than misleading values. No new metadata extraction or media access. Exact PR #12 hosted build/test/lint passed (run 47375439031). Visual and device acceptance remain pending.
 
-### Reliability and privacy (0.1.12-dev candidate)
-A slider returned to its initial value restores the exact prior undo/redo history, even at the 50-step limit or after undo. A continued gesture across its starting value remains a single undo slot. Legacy Android full backup is explicitly disabled alongside existing Android 12+ data extraction exclusions. Replace lint-reported equivalent URI, preference and bitmap calls with existing AndroidX KTX helpers; no added dependencies or permissions. Native CI and device acceptance pending.
+### Reliability and privacy (0.1.12-dev)
+A slider returned to its initial value restores the exact prior undo/redo history, even at the 50-step limit or after undo. A continued gesture across its starting value remains a single undo slot. Legacy Android full backup is explicitly disabled alongside existing Android 12+ data extraction exclusions. Replace lint-reported equivalent URI, preference and bitmap calls with existing AndroidX KTX helpers; no added dependencies or permissions. Exact PR #13 hosted CI passed (47376861157); physical acceptance pending.
+
+### Media decoding bounds (0.1.13-dev candidate)
+Limit simultaneous thumbnail provider work to two requests, cancel queued requests and signal Android thumbnail/query providers when a request is canceled. Background main thumbnails and photo previews are cleared; changed media entries cannot reuse a previous bitmap. No global or persistent thumbnail cache or new permissions. Legacy bitmap decoding and ImageDecoder may finish an in-flight decode after cancellation; its result is not published to a canceled request. Provider responsiveness and large-library memory/performance remain subject to device profiling.
 
 ## Development records
 - [Changelogs](docs/CHANGELOGS.md)

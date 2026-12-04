@@ -132,7 +132,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         loading = true
         error = null
         try {
-            val fresh = withContext(Dispatchers.IO) { readMedia(activity.contentResolver, photos, videos) }
+            val fresh = mediaProviderCall { signal -> readMedia(activity.contentResolver, photos, videos, signal = signal) }
             loadedItems = fresh
             loadedAccess = photos to videos
             loadedRevision = revision
@@ -152,7 +152,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         trashRevision = -1
         trashError = false
         try {
-            trashEntries = withContext(Dispatchers.IO) { readMedia(activity.contentResolver, photos, videos, trashed = true) }
+            trashEntries = mediaProviderCall { signal -> readMedia(activity.contentResolver, photos, videos, trashed = true, signal = signal) }
             trashAccess = photos to videos
             trashRevision = revision
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -446,7 +446,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Thumbnail(entry, Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)))
+                            Thumbnail(entry, Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)), foreground)
                             Column(Modifier.weight(1f)) {
                                 Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text(entry.album, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -492,7 +492,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                                 album = group.key; query = ""
                             }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                Thumbnail(group.entries.first(), Modifier.size(72.dp).clip(RoundedCornerShape(8.dp)))
+                                Thumbnail(group.entries.first(), Modifier.size(72.dp).clip(RoundedCornerShape(8.dp)), foreground)
                                 Column(Modifier.weight(1f)) {
                                     Text(group.title, style = MaterialTheme.typography.titleMedium,
                                         maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -535,7 +535,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                                 .semantics { selected = entry.uri in selection }
                                 .combinedClickable(onClick = { if (selection.isEmpty()) opened = entry.uri else selection = if (entry.uri in selection) selection - entry.uri else selection + entry.uri },
                                     onLongClick = { selection = selection + entry.uri })) {
-                                Thumbnail(entry, Modifier.fillMaxSize())
+                                Thumbnail(entry, Modifier.fillMaxSize(), foreground)
                                 if (entry.video) Surface(Modifier.align(Alignment.BottomEnd).padding(4.dp), shape = RoundedCornerShape(6.dp)) { Text("Video", Modifier.padding(4.dp), style = MaterialTheme.typography.labelSmall) }
                                 if (entry.uri in favorites || entry.uri in selection) Surface(Modifier.align(Alignment.TopEnd).padding(4.dp), shape = RoundedCornerShape(8.dp)) { Text(if (entry.uri in selection) "✓" else "♥", Modifier.padding(5.dp)) }
                             }
@@ -549,18 +549,23 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
 }
 
 @Composable
-internal fun Thumbnail(entry: MediaEntry, modifier: Modifier) {
+internal fun Thumbnail(entry: MediaEntry, modifier: Modifier, active: Boolean = true) {
     val resolver = LocalContext.current.contentResolver
-    val bitmap by produceState<Bitmap?>(null, entry.uri) {
-        value = null
-        value = withContext(Dispatchers.IO) {
-            try {
-                val uri = entry.uri.toUri()
-                if (Build.VERSION.SDK_INT >= 29) resolver.loadThumbnail(uri, Size(320, 320), null)
-                else if (!entry.video) decodeLegacy(resolver, uri, 320)
-                else null
-            } catch (_: Exception) { null }
-        }
+    // A changed entry or inactive surface cannot display a previous request's bitmap.
+    var bitmap by remember(entry, active, resolver) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(entry, active, resolver) {
+        if (!active) return@LaunchedEffect
+        try {
+            bitmap = thumbnailDecodeGate.run {
+                mediaProviderCall { signal ->
+                    val uri = entry.uri.toUri()
+                    if (Build.VERSION.SDK_INT >= 29) resolver.loadThumbnail(uri, Size(320, 320), signal)
+                    else if (!entry.video) decodeLegacy(resolver, uri, 320)
+                    else null
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { bitmap = null }
     }
     Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
         bitmap?.let { Image(it.asImageBitmap(), entry.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
@@ -574,17 +579,19 @@ private fun Viewer(entry: MediaEntry, foreground: Boolean, modifier: Modifier) {
     if (entry.video) {
         LocalVideoPlayer(entry, foreground, modifier)
     } else {
-        val bitmap by produceState<Bitmap?>(null, entry.uri) {
-            value = null
-            value = withContext(Dispatchers.IO) {
-                try {
+        var bitmap by remember(entry, foreground) { mutableStateOf<Bitmap?>(null) }
+        LaunchedEffect(entry, foreground) {
+            if (!foreground) return@LaunchedEffect
+            try {
+                bitmap = withContext(Dispatchers.IO) {
                     val uri = entry.uri.toUri()
                     if (Build.VERSION.SDK_INT >= 28) ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
                         val max = maxOf(info.size.width, info.size.height)
-                        if (max > 2048) decoder.setTargetSampleSize((max + 2047) / 2048)
+                        if (max > 2048) decoder.setTargetSampleSize(((max.toLong() + 2047) / 2048).toInt())
                     } else decodeLegacy(context.contentResolver, uri, 2048)
-                } catch (_: Exception) { null }
-            }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { bitmap = null }
         }
         var scale by remember(entry.uri) { mutableFloatStateOf(1f) }
         var offset by remember(entry.uri) { mutableStateOf(Offset.Zero) }
