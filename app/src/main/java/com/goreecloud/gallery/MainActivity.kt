@@ -1052,6 +1052,7 @@ private fun Viewer(entry: MediaEntry, foreground: Boolean, modifier: Modifier, p
                 if (!canceled) when (swipeDirection(dx, dy, 72.dp.toPx(), startedZoomed, multiple)) {
                     -1 -> previousAction?.invoke()
                     1 -> nextAction?.invoke()
+                    else -> Unit
                 }
             }
         }
