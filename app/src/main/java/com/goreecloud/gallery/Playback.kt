@@ -1,6 +1,6 @@
 package com.goreecloud.gallery
 
-import android.net.Uri
+import androidx.core.net.toUri
 import android.widget.VideoView
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -69,7 +69,7 @@ fun LocalVideoPlayer(entry: MediaEntry, foreground: Boolean, modifier: Modifier 
                         playing = false
                         true
                     }
-                    setVideoURI(Uri.parse(entry.uri))
+                    setVideoURI(entry.uri.toUri())
                 }
             }, onRelease = { view ->
                 view.setOnPreparedListener(null)

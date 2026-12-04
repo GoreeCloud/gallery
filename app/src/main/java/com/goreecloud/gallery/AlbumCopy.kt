@@ -2,7 +2,7 @@ package com.goreecloud.gallery
 
 import android.content.ContentResolver
 import android.content.ContentValues
-import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Build
 import android.provider.MediaStore
 import kotlinx.coroutines.currentCoroutineContext
@@ -55,7 +55,7 @@ internal suspend fun streamReceipt(input: InputStream, output: java.io.OutputStr
 private suspend fun copyOne(resolver: ContentResolver, entry: MediaEntry, name: String) {
     if (Build.VERSION.SDK_INT < 29) error("Album copying requires Android 10+")
     val mime = entry.mime
-    val source = Uri.parse(entry.uri)
+    val source = entry.uri.toUri()
     require(source.scheme == "content" && source.authority == "media")
     require(copyExtension(mime) != null)
     val collection = if (entry.video) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)

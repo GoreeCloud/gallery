@@ -10,6 +10,8 @@ import android.graphics.Paint
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.net.Uri
+import androidx.core.net.toUri
+import androidx.core.graphics.createBitmap
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -108,7 +110,7 @@ private fun transformPhoto(source: Bitmap, spec: EditSpec): Bitmap {
         postConcat(ColorMatrix(floatArrayOf(
             gain,0f,0f,0f,shift+tint, 0f,gain,0f,0f,shift, 0f,0f,gain,0f,shift-tint, 0f,0f,0f,1f,0f)))
     }
-    val adjusted = Bitmap.createBitmap(cropped.width, cropped.height, Bitmap.Config.ARGB_8888)
+    val adjusted = createBitmap(cropped.width, cropped.height, Bitmap.Config.ARGB_8888)
     Canvas(adjusted).drawBitmap(cropped, 0f, 0f, Paint().apply { colorFilter = ColorMatrixColorFilter(color) })
     if (cropped !== source) cropped.recycle()
     return adjusted
@@ -171,7 +173,7 @@ fun PhotoEditor(entry: MediaEntry, onClose: () -> Unit, onSaved: () -> Unit) {
         kotlinx.coroutines.delay(120)
         value = withContext(Dispatchers.IO) {
             try {
-                val source = decodePhoto(resolver, Uri.parse(entry.uri))
+                val source = decodePhoto(resolver, entry.uri.toUri())
                 val image = transformPhoto(source, requestedPreview)
                 if (image !== source) source.recycle()
                 requestedPreview to image
@@ -251,7 +253,7 @@ fun PhotoEditor(entry: MediaEntry, onClose: () -> Unit, onSaved: () -> Unit) {
                 val requested = spec
                 scope.launch {
                     try {
-                        withContext(Dispatchers.IO) { saveNewCopy(resolver, Uri.parse(entry.uri), requested) }
+                        withContext(Dispatchers.IO) { saveNewCopy(resolver, entry.uri.toUri(), requested) }
                         onSaved()
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (_: Exception) { error = "Unable to save a copy. The original was not changed." }

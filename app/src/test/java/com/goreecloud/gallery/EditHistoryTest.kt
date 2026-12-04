@@ -56,6 +56,30 @@ class EditHistoryTest {
         assertEquals(base.past, h.past)
         assertEquals(EditSpec(), h.undo().current)
     }
+    @Test fun noOpGestureAtCapacityRestoresOldestStep() {
+        var base = EditHistory()
+        repeat(EDIT_HISTORY_LIMIT) { base = base.commit(base.current.rotate()) }
+        val moved = base.commit(base.current.copy(brightness = 20), "brightness")
+        assertEquals(EDIT_HISTORY_LIMIT, moved.past.size)
+        assertEquals(base, moved.commit(base.current, "brightness").finishGesture())
+    }
+    @Test fun noOpGestureAfterUndoRestoresRedo() {
+        val base = EditHistory().commit(EditSpec(mirror = true)).undo()
+        val moved = base.commit(EditSpec(brightness = 20), "brightness")
+        assertTrue(moved.future.isEmpty())
+        val restored = moved.commit(base.current, "brightness").finishGesture()
+        assertEquals(base, restored)
+        assertTrue(restored.redo().current.mirror)
+    }
+    @Test fun crossingStartAgainStaysOneUndoStep() {
+        val base = EditHistory().commit(EditSpec(mirror = true)).undo()
+        val h = base.commit(EditSpec(brightness = 30), "brightness")
+            .commit(base.current, "brightness")
+            .commit(EditSpec(brightness = -20), "brightness").finishGesture()
+        assertEquals(1, h.past.size)
+        assertEquals(base.current, h.undo().current)
+        assertTrue(h.future.isEmpty())
+    }
     @Test fun comparisonDoesNotMutateEditsOrHistory() {
         val h = EditHistory().commit(EditSpec(quarterTurns = 1, warmth = 30))
         assertEquals(EditSpec(), editorPreviewSpec(h.current, true))

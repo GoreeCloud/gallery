@@ -1,7 +1,7 @@
 package com.goreecloud.gallery
 
 import android.content.ContentResolver
-import android.net.Uri
+import androidx.core.net.toUri
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -37,7 +37,7 @@ suspend fun scanDuplicates(resolver: ContentResolver, items: List<MediaEntry>): 
         }
         used += entry.bytes
         try {
-            val receipt = resolver.openInputStream(Uri.parse(entry.uri))?.use { input ->
+            val receipt = resolver.openInputStream(entry.uri.toUri())?.use { input ->
                 val digest = MessageDigest.getInstance("SHA-256")
                 val buffer = ByteArray(64 * 1024)
                 var count = 0L

@@ -8,6 +8,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
+import androidx.core.net.toUri
+import androidx.core.content.edit
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
@@ -159,17 +161,17 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     fun restore(entry: MediaEntry) {
         if (Build.VERSION.SDK_INT < 30 || !trashReady || trashEntries.none { it.uri == entry.uri }) return
         try {
-            val pending = MediaStore.createTrashRequest(activity.contentResolver, listOf(Uri.parse(entry.uri)), false)
+            val pending = MediaStore.createTrashRequest(activity.contentResolver, listOf(entry.uri.toUri()), false)
             trash.launch(IntentSenderRequest.Builder(pending.intentSender).build())
         } catch (_: Exception) { error = "Could not request restoration. No permanent deletion was attempted." }
     }
     fun favorite(uri: String) {
         favorites = if (uri in favorites) favorites - uri else favorites + uri
-        prefs.edit().putStringSet("favorites", favorites).apply()
+        prefs.edit { putStringSet("favorites", favorites) }
     }
     fun shareConfirmed(uris: Set<String>) {
         if (!ready) return
-        val values = items.filter { it.uri in uris }.map { Uri.parse(it.uri) }
+        val values = items.filter { it.uri in uris }.map { it.uri.toUri() }
         if (values.isEmpty()) return
         try {
             val intent = if (values.size == 1) Intent(Intent.ACTION_SEND).apply {
@@ -187,7 +189,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     }
     fun moveToTrash(uris: Set<String>) {
         if (Build.VERSION.SDK_INT < 30 || !ready || copyBusy) return
-        val values = items.filter { it.uri in uris }.map { Uri.parse(it.uri) }
+        val values = items.filter { it.uri in uris }.map { it.uri.toUri() }
         if (values.isEmpty()) return
         try {
             val pending = MediaStore.createTrashRequest(activity.contentResolver, values, true)
@@ -461,11 +463,11 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                 Text("No account, internet permission, analytics, automatic upload or cloud processing. Favorites store local content references only. Sharing sends original files and may include location metadata.")
                 TextButton(onClick = {
                     favorites = emptySet()
-                    prefs.edit().remove("favorites").apply()
+                    prefs.edit { remove("favorites") }
                 }) { Text("Clear local favorites") }
                 Text("Media access: " + when { partial -> "Selected or mixed access"; photos || videos -> "Granted"; else -> "Not granted" }, modifier = Modifier.padding(top = 16.dp))
                 Button(onClick = { request.launch(activity.permissions()) }) { Text("Manage media access") }
-                OutlinedButton(onClick = { activity.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + activity.packageName))) }) { Text("Android app settings") }
+                OutlinedButton(onClick = { activity.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, ("package:" + activity.packageName).toUri())) }) { Text("Android app settings") }
             } else if (!photos && !videos) {
                 Spacer(Modifier.height(24.dp))
                 Text("Your memories, your device", style = MaterialTheme.typography.headlineMedium)
@@ -512,7 +514,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                                     DropdownMenuItem(text = { Text(if (option == density) option.name + " (selected)" else option.name) },
                                         onClick = {
                                             density = option
-                                            prefs.edit().putString("density", option.name).apply()
+                                            prefs.edit { putString("density", option.name) }
                                             densityMenu = false
                                         })
                                 }
@@ -553,7 +555,7 @@ internal fun Thumbnail(entry: MediaEntry, modifier: Modifier) {
         value = null
         value = withContext(Dispatchers.IO) {
             try {
-                val uri = Uri.parse(entry.uri)
+                val uri = entry.uri.toUri()
                 if (Build.VERSION.SDK_INT >= 29) resolver.loadThumbnail(uri, Size(320, 320), null)
                 else if (!entry.video) decodeLegacy(resolver, uri, 320)
                 else null
@@ -576,7 +578,7 @@ private fun Viewer(entry: MediaEntry, foreground: Boolean, modifier: Modifier) {
             value = null
             value = withContext(Dispatchers.IO) {
                 try {
-                    val uri = Uri.parse(entry.uri)
+                    val uri = entry.uri.toUri()
                     if (Build.VERSION.SDK_INT >= 28) ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
                         val max = maxOf(info.size.width, info.size.height)
                         if (max > 2048) decoder.setTargetSampleSize((max + 2047) / 2048)
