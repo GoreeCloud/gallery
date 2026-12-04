@@ -19,4 +19,5 @@ jobs:
           gradle-version: '9.4.1'
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
       - run: sdkmanager --install "platforms;android-37.1" "build-tools;36.0.0"
+      - run: python3 scripts/verify-branding.py
       - run: gradle :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
