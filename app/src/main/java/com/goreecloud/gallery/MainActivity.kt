@@ -57,8 +57,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.DateFormat
-import java.util.Date
 
 class MainActivity : ComponentActivity() {
     private var revision by mutableIntStateOf(0)
@@ -241,6 +239,23 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     val visible = remember(items, query, activeFilter, favorites, album) { filterMedia(items, query, activeFilter, favorites, album) }
     val current = remember(items, opened) { items.firstOrNull { it.uri == opened } }
     val albumTitle = remember(items, album) { items.firstOrNull { it.albumKey == album }?.album }
+    // Do not retain contextual media panels across permission revisions or foreground changes.
+    var viewerMenu by remember(current?.uri, revision, foreground) { mutableStateOf(false) }
+    var viewerDetails by remember(current?.uri, revision, foreground) { mutableStateOf(false) }
+    if (viewerDetails && ready && foreground) current?.let { entry ->
+        AlertDialog(onDismissRequest = { viewerDetails = false }, title = { Text("Media details") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    mediaDetailRows(entry).forEach { (label, value) ->
+                        Column {
+                            Text(label, style = MaterialTheme.typography.labelMedium)
+                            Text(value, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { viewerDetails = false }) { Text("Close") } })
+    }
     LaunchedEffect(slideshow, ready, foreground, current?.uri, visible, slideSeconds, editorUri, copyTargets, pendingShare) {
         if (!slideshow) return@LaunchedEffect
         val uri = current?.uri
@@ -381,22 +396,42 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                     TextButton(onClick = { favorite(current.uri) }) { Text(if (current.uri in favorites) "Unfavorite" else "Favorite") }
                     TextButton(enabled = index >= 0 && index < visible.lastIndex, onClick = { slideshow = false; opened = visible[index + 1].uri }) { Text("Next") }
                 }
-                Text("${current.album} • ${current.width} × ${current.height} • ${current.bytes / 1024} KB")
-                Text(DateFormat.getDateTimeInstance().format(Date(current.taken)), style = MaterialTheme.typography.bodySmall)
-                if (!current.video) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    TextButton(enabled = foreground && !copyBusy && (slideshow || nextSlideshowPhoto(visible, current.uri) != null),
-                        onClick = { slideshow = !slideshow }) {
-                        Text(if (slideshow) "Stop slideshow" else "Slideshow")
+                // Keep the viewing canvas primary; secondary commands live in an explicit menu.
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (slideshow) {
+                        TextButton(onClick = { slideshow = false }) { Text("Stop slideshow") }
+                    } else {
+                        TextButton(enabled = !copyBusy, onClick = { pendingShare = setOf(current.uri) }) { Text("Share") }
+                        if (!current.video && Build.VERSION.SDK_INT >= 29)
+                            TextButton(enabled = !copyBusy, onClick = { editorUri = current.uri }) { Text("Edit") }
+                        Box {
+                            TextButton(enabled = foreground && ready && !copyBusy, onClick = { viewerMenu = true }) { Text("More") }
+                            DropdownMenu(expanded = viewerMenu && foreground && ready,
+                                onDismissRequest = { viewerMenu = false }) {
+                                DropdownMenuItem(text = { Text("Media details") }, onClick = {
+                                    viewerMenu = false; slideshow = false; viewerDetails = true
+                                })
+                                if (!current.video) {
+                                    DropdownMenuItem(text = { Text("Start slideshow") },
+                                        enabled = nextSlideshowPhoto(visible, current.uri) != null,
+                                        onClick = { viewerMenu = false; slideshow = true })
+                                    DropdownMenuItem(text = { Text("Slideshow interval: " + slideSeconds + "s") },
+                                        onClick = {
+                                            slideSeconds = when (slideSeconds) { 3 -> 5; 5 -> 10; else -> 3 }
+                                        })
+                                }
+                                if (Build.VERSION.SDK_INT >= 29)
+                                    DropdownMenuItem(text = { Text("Copy to album") }, onClick = {
+                                        viewerMenu = false; chooseAlbumCopy(setOf(current.uri))
+                                    })
+                                if (Build.VERSION.SDK_INT >= 30)
+                                    DropdownMenuItem(text = { Text("Move to trash") }, onClick = {
+                                        viewerMenu = false; moveToTrash(setOf(current.uri))
+                                    })
+                            }
+                        }
                     }
-                    TextButton(onClick = { slideSeconds = when (slideSeconds) { 3 -> 5; 5 -> 10; else -> 3 } }) {
-                        Text("Interval: " + slideSeconds + "s")
-                    }
-                }
-                Row {
-                    TextButton(enabled = !copyBusy && !slideshow, onClick = { pendingShare = setOf(current.uri) }) { Text("Share") }
-                    if (!current.video && Build.VERSION.SDK_INT >= 29) TextButton(enabled = !copyBusy && !slideshow, onClick = { editorUri = current.uri }) { Text("Edit") }
-                    if (Build.VERSION.SDK_INT >= 29) TextButton(enabled = !copyBusy && !slideshow, onClick = { chooseAlbumCopy(setOf(current.uri)) }) { Text("Copy") }
-                    if (Build.VERSION.SDK_INT >= 30) TextButton(enabled = !copyBusy && !slideshow, onClick = { moveToTrash(setOf(current.uri)) }) { Text("Trash") }
                 }
             } else if (tab == "Trash") {
                 Text("Recently deleted", style = MaterialTheme.typography.headlineSmall)
