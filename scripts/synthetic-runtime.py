@@ -206,7 +206,9 @@ def main(apk):
         # Require a provider-owned confirmation, the actual app label, and the intended verb.
         if not any("goreecloud gallery" in label for label in labels):
             return False
-        if not any(action in label for label in labels):
+        # Match the actual direction, not the generic word "trash" shared by both dialogs.
+        phrases = {"trash": ("move this photo to trash",), "restore": ("move this photo out of trash", "restore this photo")}[action]
+        if not any(phrase in label for phrase in phrases for label in labels):
             return False
         # Match only the known synthetic fixture named by the provider dialog.
         if not any(NAMES[0] in (n.get("content-desc") or "") or NAMES[0] == n.get("text") for n in relevant):
@@ -222,7 +224,7 @@ def main(apk):
         try:
             wait_for(lambda: system_choice(action, decision), "Android " + action + " confirmation", 35)
         except RuntimeError:
-            print("Synthetic confirmation diagnostic", [(n.get("package"),n.get("text")) for n in ui() if n.get("text")], flush=True)
+            print("Synthetic confirmation diagnostic", [(n.get("package"),n.get("text"),n.get("content-desc"),n.get("resource-id")) for n in ui() if n.get("text") or n.get("content-desc")], flush=True)
             raise
     long_press(NAMES[0])
     tap("Move to trash")
