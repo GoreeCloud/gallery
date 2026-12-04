@@ -162,6 +162,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     var slideSeconds by remember { mutableIntStateOf(5) }
     var selection by remember { mutableStateOf(emptySet<String>()) }
     var selectionMode by remember { mutableStateOf(false) }
+    var comparison by remember(revision, foreground) { mutableStateOf<List<MediaEntry>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var loadedItems by remember { mutableStateOf(emptyList<MediaEntry>()) }
@@ -675,7 +676,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         query = ""; searchOpen = false; selection = emptySet(); selectionMode = false; libraryMenu = false; albumTrashPlan = null
         opened = null; editorUri = null; pendingShare = null; copyTargets = null; contextUri = null; contextDetailsUri = null; batchHideTargets = null
         collectionTargets = null; collectionCreate = false; collectionRename = null; collectionDelete = null
-        tagTargets = null; tagName = ""; searchHelp = false; activeTagId = null
+        tagTargets = null; tagName = ""; searchHelp = false; activeTagId = null; comparison = null
     }
     fun back() {
         when {
@@ -918,6 +919,12 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     val viewerActive = current != null
     val canSearch = !viewerActive && !selectionMode && tab != "Trash" && tab != "Settings" && tab != "Library storage" && tab != "Collections" && tab != "Smart collections" && tab != "Tags" && (photos || videos)
     val canSelect = canActOnMedia() && !viewerActive && visible.isNotEmpty() && (tab in listOf("Photos", "Favorites", "Hidden media", "Archive", "Collection", "Smart collection", "Tag") || (tab == "Albums" && album != null))
+    val comparePair = remember(visible, selection, hidden, archived) { comparisonPair(visible, selection, hidden + archived) }
+    comparison?.let { pair ->
+        val valid = ready && foreground && !loading && pair.all { candidate -> items.any { it == candidate } && candidate.uri !in hidden && candidate.uri !in archived }
+        if (valid) PhotoComparison(pair, onClose = { comparison = null })
+        else SideEffect { comparison = null }
+    }
     val canBack = viewerActive || selectionMode || album != null || searchOpen || tab in listOf("Trash", "Hidden media", "Archive", "Library storage", "Collections", "Collection", "Smart collections", "Smart collection", "Tags", "Tag")
     BackHandler(canBack || tab == "Settings") { back() }
     Scaffold(
@@ -964,6 +971,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                             val targets = visible.map { it.uri }.toSet()
                             selection = if (selection == targets) emptySet() else targets
                         }) { Text(if (selection.isNotEmpty() && visible.all { it.uri in selection }) "Deselect all" else "Select all") }
+                        if (comparePair != null && canActOnMedia()) GalleryIconButton(GalleryGlyph.Duplicates, "Compare photos", onClick = { comparison = comparePair })
                         Box {
                             GalleryIconButton(GalleryGlyph.More, "Selection actions", enabled = canActOnMedia() && selection.isNotEmpty(), onClick = { selectionMenu = true })
                             DropdownMenu(expanded = selectionMenu, onDismissRequest = { selectionMenu = false }) {
@@ -986,6 +994,10 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                                     DropdownMenuItem(text = { Text("Set collection cover") }, enabled = selection.size == 1,
                                         onClick = { selectionMenu = false; selection.singleOrNull()?.let(::setActiveCover) })
                                 }
+                                if (comparePair != null) DropdownMenuItem(text = { Text("Compare photos") },
+                                    leadingIcon = { GalleryIcon(GalleryGlyph.Duplicates) }, onClick = {
+                                        selectionMenu = false; comparison = comparePair
+                                    })
                                 HorizontalDivider()
                                 DropdownMenuItem(text = { Text("Share originals") }, onClick = { selectionMenu = false; pendingShare = selection })
                                 if (Build.VERSION.SDK_INT >= 29) DropdownMenuItem(text = { Text("Copy to album") }, onClick = {
@@ -1361,21 +1373,21 @@ internal fun Thumbnail(entry: MediaEntry, modifier: Modifier, active: Boolean = 
 }
 
 @Composable
-private fun Viewer(entry: MediaEntry, foreground: Boolean, modifier: Modifier, previous: (() -> Unit)?, next: (() -> Unit)?) {
+internal fun Viewer(entry: MediaEntry, foreground: Boolean, modifier: Modifier, previous: (() -> Unit)?, next: (() -> Unit)?, maxEdge: Int = 2048) {
     val context = LocalContext.current
     if (entry.video) {
         LocalVideoPlayer(entry, foreground, modifier)
     } else {
-        var bitmap by remember(entry, foreground) { mutableStateOf<Bitmap?>(null) }
-        LaunchedEffect(entry, foreground) {
+        var bitmap by remember(entry, foreground, maxEdge) { mutableStateOf<Bitmap?>(null) }
+        LaunchedEffect(entry, foreground, maxEdge) {
             if (!foreground) return@LaunchedEffect
             try {
                 bitmap = withContext(Dispatchers.IO) {
                     val uri = entry.uri.toUri()
                     if (Build.VERSION.SDK_INT >= 28) ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
                         val max = maxOf(info.size.width, info.size.height)
-                        if (max > 2048) decoder.setTargetSampleSize(((max.toLong() + 2047) / 2048).toInt())
-                    } else decodeLegacy(context.contentResolver, uri, 2048)
+                        if (max > maxEdge) decoder.setTargetSampleSize(((max.toLong() + maxEdge - 1) / maxEdge).toInt())
+                    } else decodeLegacy(context.contentResolver, uri, maxEdge)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { bitmap = null }
