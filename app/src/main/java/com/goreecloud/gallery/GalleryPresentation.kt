@@ -31,7 +31,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-internal enum class GalleryGlyph { Photos, Favorite, More, Back, Next, Search, Close, Grid, Share, Edit, Shield, Settings, Play, Duplicates, ClearFavorite, Adjust, Crop, Filters, Chevron, Trash, Hide, Show, Info, Select, Copy, Spacing, Sort, Storage, Archive }
+internal enum class GalleryGlyph { Photos, Favorite, More, Back, Next, Search, Close, Grid, Share, Edit, Shield, Settings, Play, Duplicates, ClearFavorite, Adjust, Crop, Filters, Chevron, Trash, Hide, Show, Info, Select, Copy, Spacing, Sort, Storage, Archive, Collection }
 
 internal fun galleryDayLabel(day: LocalDate?, today: LocalDate = LocalDate.now()): String = when (day) {
     null -> "Unknown date"
@@ -71,6 +71,7 @@ internal fun GalleryIcon(glyph: GalleryGlyph, modifier: Modifier = Modifier, tin
         GalleryGlyph.Sort -> R.drawable.gallery_glyph_sort
         GalleryGlyph.Storage -> R.drawable.gallery_glyph_storage
         GalleryGlyph.Archive -> R.drawable.gallery_glyph_archive
+        GalleryGlyph.Collection -> R.drawable.gallery_glyph_collection
         else -> null
     }
     if (resource != null) {
@@ -203,7 +204,7 @@ internal fun GalleryEditorModes(active: String, enabled: Boolean, onSelect: (Str
 internal fun MediaContextSheet(entry: MediaEntry, favorite: Boolean, hidden: Boolean,
     onDismiss: () -> Unit, onFavorite: () -> Unit, onHide: () -> Unit,
     onSelect: () -> Unit, onDetails: () -> Unit, onShare: () -> Unit,
-    onEdit: (() -> Unit)?, onCopy: (() -> Unit)?, onTrash: (() -> Unit)?, archiveLabel: String, onArchive: (() -> Unit)?) {
+    onEdit: (() -> Unit)?, onCopy: (() -> Unit)?, onTrash: (() -> Unit)?, archiveLabel: String, onArchive: (() -> Unit)?, onCollection: (() -> Unit)?, onTags: (() -> Unit)?) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth()
@@ -225,6 +226,8 @@ internal fun MediaContextSheet(entry: MediaEntry, favorite: Boolean, hidden: Boo
                 if (hidden) "Unhide in Gallery" else "Hide in Gallery", onHide,
                 subtitle = "Does not encrypt or move the file")
             onArchive?.let { MediaContextRow(GalleryGlyph.Archive, archiveLabel, it) }
+            onCollection?.let { MediaContextRow(GalleryGlyph.Collection, "Add to collection", it) }
+            onTags?.let { MediaContextRow(GalleryGlyph.Edit, "Manage tags", it) }
             MediaContextRow(GalleryGlyph.Share, "Share original", onShare)
             onEdit?.let { MediaContextRow(GalleryGlyph.Edit, "Edit photo", it) }
             onCopy?.let { MediaContextRow(GalleryGlyph.Copy, "Copy to album", it) }
@@ -252,4 +255,23 @@ private fun MediaContextRow(glyph: GalleryGlyph, label: String, onClick: () -> U
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
+}
+
+internal fun galleryItemCount(count: Int): String = if (count == 1) "1 item" else "$count items"
+
+@Composable
+internal fun GalleryChoiceDialog(title: String, choices: List<String>, selectedIndex: Int, onDismiss: () -> Unit, onSelect: (Int) -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(title) },
+        text = {
+            Column(Modifier.selectableGroup()) {
+                choices.forEachIndexed { index, label ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+                        selected = selectedIndex == index, role = Role.RadioButton, onClick = { onSelect(index) }),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        RadioButton(selected = selectedIndex == index, onClick = null)
+                        Text(label)
+                    }
+                }
+            }
+        }, confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
