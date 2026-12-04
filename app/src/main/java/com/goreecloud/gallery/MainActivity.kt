@@ -168,6 +168,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     var loadedRevision by remember { mutableIntStateOf(-1) }
     var loadedAccess by remember { mutableStateOf(false to false) }
     var pendingShare by remember { mutableStateOf<Set<String>?>(null) }
+    var privateShareRequest by remember(revision, foreground, tab) { mutableStateOf<MediaEntry?>(null) }
+    var privateShareBusy by remember { mutableStateOf(false) }
     var editorUri by remember { mutableStateOf<String?>(null) }
     var copyTargets by remember { mutableStateOf<Set<String>?>(null) }
     var copyAlbumName by remember { mutableStateOf("") }
@@ -241,7 +243,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         }
         onDispose { if (registered) resolver.unregisterContentObserver(observer) }
     }
-    val refreshAllowed = foreground && !copyBusy && !albumTrashBusy && editorUri == null &&
+    val refreshAllowed = foreground && !copyBusy && !privateShareBusy && privateShareRequest == null && !albumTrashBusy && editorUri == null &&
         copyTargets == null && pendingShare == null && collectionTargets == null && tagTargets == null &&
         albumTrashPlan == null && batchHideTargets == null && !loading
     LaunchedEffect(refreshAllowed) {
@@ -311,7 +313,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             trash.launch(IntentSenderRequest.Builder(pending.intentSender).build())
         } catch (_: Exception) { error = "Could not request restoration. No permanent deletion was attempted." }
     }
-    fun canActOnMedia(): Boolean = ready && foreground && !loading && !copyBusy && !albumTrashBusy
+    fun canActOnMedia(): Boolean = ready && foreground && !loading && !copyBusy && !privateShareBusy && !albumTrashBusy
     fun chooseTags(uris: Set<String>) {
         if (tags == null || !canActOnMedia() || exactMediaSelection(items, uris, MAX_COLLECTION_MEMBERS) == null ||
             uris.any { it in hidden || it in archived }) {
@@ -622,11 +624,50 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             },
             dismissButton = { TextButton(onClick = { copyTargets = null }) { Text("Cancel") } })
     }
+    val privateShareItems by rememberUpdatedState(items)
+    val privateShareContext by rememberUpdatedState(Triple(revision, foreground, tab))
+    LaunchedEffect(activity) { withContext(Dispatchers.IO) { cleanExpiredPrivateShares(activity) } }
+    LaunchedEffect(privateShareRequest, revision, foreground, tab) {
+        val entry = privateShareRequest ?: return@LaunchedEffect
+        if (!foreground || !ready || !photos || !privateShareSupported(entry) || Build.VERSION.SDK_INT < 28) return@LaunchedEffect
+        val contextAtStart = Triple(revision, foreground, tab)
+        var prepared: java.io.File? = null
+        var handedOff = false
+        privateShareBusy = true
+        try {
+            withContext(Dispatchers.IO) {
+                val fresh = readMedia(activity.contentResolver, true, false, requireComplete = true)
+                check(fresh.any { it == entry })
+                prepared = preparePrivatePhoto(activity, entry)
+            }
+            check(privateShareContext == contextAtStart && privateShareItems.any { it == entry })
+            launchPrivatePhotoChooser(activity, requireNotNull(prepared))
+            handedOff = true
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { error = "Private copy unavailable. No original was shared." }
+        finally {
+            if (!handedOff) prepared?.delete()
+            privateShareBusy = false
+            privateShareRequest = null
+        }
+    }
     if (canActOnMedia()) pendingShare?.let { targets ->
+        val single = exactMediaSelection(items, targets)?.singleOrNull()
+        val privateAvailable = single != null && Build.VERSION.SDK_INT >= 28 && privateShareSupported(single)
         AlertDialog(onDismissRequest = { pendingShare = null },
-            title = { Text("Share original media?") },
-            text = { Text("The receiving app will receive the original files, which may contain location or other embedded metadata. Nothing is sent unless you choose a recipient.") },
-            confirmButton = { TextButton(onClick = { pendingShare = null; shareConfirmed(targets) }) { Text("Choose recipient") } },
+            title = { Text("Share media") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (privateAvailable) {
+                    Text("Private copy", style = MaterialTheme.typography.titleMedium)
+                    Text("New PNG from pixels, up to 2048 px on the longest edge. Embedded source metadata and original filename are not copied. Animated files are refused. The image itself may reveal private information.")
+                    Button(onClick = { slideshow = false; pendingShare = null; privateShareRequest = single }) { Text("Share private copy") }
+                    Text("Temporary copies are kept in private cache and cleaned after 24 hours on a later launch or share. Recipients can retain their copies.", style = MaterialTheme.typography.bodySmall)
+                    HorizontalDivider()
+                }
+                Text("Original media", style = MaterialTheme.typography.titleMedium)
+                Text("Original files may contain location or other embedded metadata. Nothing is sent unless you choose a recipient.")
+            } },
+            confirmButton = { TextButton(onClick = { pendingShare = null; shareConfirmed(targets) }) { Text("Share original") } },
             dismissButton = { TextButton(onClick = { pendingShare = null }) { Text("Cancel") } })
     }
     fun navigate(name: String) {
@@ -1020,6 +1061,10 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp)) }
+            if (privateShareBusy) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("Preparing private photo copy…")
+            }
             if (albumTrashBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (copyBusy) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())

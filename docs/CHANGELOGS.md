@@ -4,6 +4,7 @@ All versions below are development previews, not published Stable releases.
 
 | Version | Source milestone | Change |
 | --- | --- | --- |
+| 0.1.23-dev (dependent candidate) | December 4, 2026 | Explicit metadata-minimized private photo sharing. |
 | 0.1.22-dev (dependent candidate) | December 4, 2026 | Local tags, structured search and selection of search results. |
 | 0.1.21-dev (dependent candidate) | December 4, 2026 | Screenshot-led alignment, thumbnail consistency, compact menus and viewer header. |
 | 0.1.20-dev (dependent candidate) | December 4, 2026 | Smart collections with local metadata rules; coalesced foreground MediaStore refresh. |
