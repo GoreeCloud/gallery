@@ -4,6 +4,7 @@ All versions below are development previews, not published Stable releases.
 
 | Version | Source milestone | Change |
 | --- | --- | --- |
+| 0.1.18-dev (candidate) | December 4, 2026 | Explicit multi-select, local Archive, batch actions, zoom-aware photo swipe. |
 | 0.1.17-dev (dependent candidate) | December 4, 2026 | Read-only scoped library storage breakdown and largest-file review. |
 | 0.1.16-dev (candidate) | December 4, 2026 | Extra-rounded and comfortable grid defaults, configurable spacing/order, long-press contextual media sheet, local hidden collection, album trash protection. |
 | 0.1.15-dev (candidate) | December 4, 2026 | Settings bottom destination, persistent rounded Photos grid, compact header, system-confirmed album trash with fresh membership check; three tests. |

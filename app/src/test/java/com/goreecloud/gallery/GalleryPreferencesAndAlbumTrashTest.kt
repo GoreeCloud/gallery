@@ -64,6 +64,27 @@ class GalleryPreferencesAndAlbumTrashTest {
         assertEquals(added, updatedMediaMarks(added, setOf("new"), true))
         assertEquals(setOf("keep"), updatedMediaMarks(added, setOf("hidden","new"), false))
     }
+    @Test fun archiveAndHiddenScopesAreDisjoint() {
+        val a = media(1); val b = media(2); val c = media(3); val d = media(4)
+        val items = listOf(a,b,c,d)
+        val hidden = setOf(b.uri,d.uri); val archived = setOf(c.uri,d.uri)
+        assertEquals(listOf(a), scopedCollection(items,hidden,archived,LibraryScope.Visible))
+        assertEquals(listOf(c), scopedCollection(items,hidden,archived,LibraryScope.Archive))
+        assertEquals(listOf(b,d), scopedCollection(items,hidden,archived,LibraryScope.Hidden))
+    }
+    @Test fun selectionCanBecomeEmptyAndRejectsOverflow() {
+        assertEquals(emptySet<String>(), toggleSelection(setOf("a"),"a"))
+        assertEquals(setOf("a","b"), toggleSelection(setOf("a"),"b"))
+        assertEquals(setOf("a"), toggleSelection(setOf("a"),"b",1))
+    }
+    @Test fun swipeThresholdAndZoomProtection() {
+        assertEquals(1, swipeDirection(-100f, 10f, 72f, false, false))
+        assertEquals(-1, swipeDirection(100f, 10f, 72f, false, false))
+        assertEquals(0, swipeDirection(40f, 0f, 72f, false, false))
+        assertEquals(0, swipeDirection(100f, 90f, 72f, false, false))
+        assertEquals(0, swipeDirection(100f, 0f, 72f, true, false))
+        assertEquals(0, swipeDirection(100f, 0f, 72f, false, true))
+    }
     @Test fun emptyDuplicateAndOversizedPlansAreRejected() {
         assertNull(planAlbumTrash(emptyList(), "volume/path"))
         assertNull(planAlbumTrash(listOf(media(1),media(1)), "volume/path"))
