@@ -460,6 +460,7 @@ def main(apk):
         require(adb("shell","sha256sum",FOLDER+"/"+name).split()[0] == expected, "Synthetic file changed")
     require(inventory("images") == sorted((*NAMES,extra)) and inventory("video") == [], "Unexpected final inventory")
     print("PASS saved rule create/edit/restart/delete and original integrity", flush=True)
+    back()
     tap("Photos")
     long_press(NAMES[0])
     tap("Media details")
