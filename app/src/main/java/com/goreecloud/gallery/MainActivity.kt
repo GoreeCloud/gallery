@@ -112,7 +112,6 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     var selectionMenu by remember { mutableStateOf(false) }
     var densityMenu by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
-    var toolsOpen by remember { mutableStateOf(false) }
     var libraryMenu by remember { mutableStateOf(false) }
     val galleryScope = rememberCoroutineScope()
     var trashEntries by remember { mutableStateOf(emptyList<MediaEntry>()) }
@@ -342,7 +341,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     }
     fun navigate(name: String) {
         trashRevision = -1; tab = name; album = null; filter = MediaFilter.All
-        query = ""; searchOpen = false; selection = emptySet(); toolsOpen = false
+        query = ""; searchOpen = false; selection = emptySet(); libraryMenu = false
     }
     fun back() {
         when {
@@ -415,6 +414,11 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                                     }
                                 if (partial) DropdownMenuItem(text = { Text("Change selected media") },
                                     onClick = { libraryMenu = false; request.launch(activity.permissions()) })
+                                HorizontalDivider()
+                                if (Build.VERSION.SDK_INT >= 30 && tab != "Trash")
+                                    DropdownMenuItem(text = { Text("Recently deleted") }, onClick = { navigate("Trash") })
+                                if (tab != "Privacy")
+                                    DropdownMenuItem(text = { Text("Privacy and settings") }, onClick = { navigate("Privacy") })
                             }
                         }
                     }
@@ -422,14 +426,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             }
         },
         bottomBar = {
-            if (!viewerActive && selection.isEmpty()) {
-                GalleryNavigation(tab, onNavigate = ::navigate, onMore = { toolsOpen = true })
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomEnd) {
-                    DropdownMenu(expanded = toolsOpen, onDismissRequest = { toolsOpen = false }) {
-                        if (Build.VERSION.SDK_INT >= 30) DropdownMenuItem(text = { Text("Recently deleted") }, onClick = { navigate("Trash") })
-                        DropdownMenuItem(text = { Text("Privacy and settings") }, onClick = { navigate("Privacy") })
-                    }
-                }
+            if (!viewerActive && selection.isEmpty() && !searchOpen && album == null && tab in galleryDestinations) {
+                GalleryNavigation(tab, onNavigate = ::navigate)
             }
         }
     ) { padding ->
@@ -567,7 +565,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                         }
                     }
                 } else {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("${visible.size} items" + if (filter != MediaFilter.All && tab != "Favorites") " · " + filter.name else "",
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                         Box {

@@ -1,6 +1,11 @@
 package com.goreecloud.gallery
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -25,7 +30,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-internal enum class GalleryGlyph { Photos, Albums, Heart, More, Back, Next, Search, Close, Grid, Share, Edit, Shield, Settings, Play }
+internal enum class GalleryGlyph { Photos, Heart, More, Back, Next, Search, Close, Grid, Share, Edit, Shield, Settings, Play }
 
 internal fun galleryDayLabel(day: LocalDate?, today: LocalDate = LocalDate.now()): String = when (day) {
     null -> "Unknown date"
@@ -34,9 +39,26 @@ internal fun galleryDayLabel(day: LocalDate?, today: LocalDate = LocalDate.now()
     else -> day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
 }
 
-/** Small original functional line glyphs; palette comes entirely from the pinned GC UI theme. */
+/** Canonical GC UI action glyphs; remaining media-only symbols are local and not navigation. */
 @Composable
 internal fun GalleryIcon(glyph: GalleryGlyph, modifier: Modifier = Modifier, tint: Color = LocalContentColor.current) {
+    val resource = when (glyph) {
+        GalleryGlyph.More -> R.drawable.gc_glyph_more
+        GalleryGlyph.Back -> R.drawable.gc_glyph_arrow_left
+        GalleryGlyph.Next -> R.drawable.gc_glyph_arrow_right
+        GalleryGlyph.Search -> R.drawable.gc_glyph_search
+        GalleryGlyph.Close -> R.drawable.gc_glyph_close
+        GalleryGlyph.Grid -> R.drawable.gc_glyph_grid
+        GalleryGlyph.Share -> R.drawable.gc_glyph_share
+        GalleryGlyph.Edit -> R.drawable.gc_glyph_edit
+        GalleryGlyph.Shield -> R.drawable.gc_glyph_shield
+        GalleryGlyph.Settings -> R.drawable.gc_glyph_settings
+        else -> null
+    }
+    if (resource != null) {
+        Icon(painterResource(resource), contentDescription = null, modifier = modifier.size(24.dp), tint = tint)
+        return
+    }
     Canvas(modifier.size(24.dp)) {
         scale(size.width / 24f, size.height / 24f, pivot = Offset.Zero) {
             val stroke = Stroke(1.7f, cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -50,22 +72,12 @@ internal fun GalleryIcon(glyph: GalleryGlyph, modifier: Modifier = Modifier, tin
             fun circle(x: Float,y: Float,r: Float) = drawCircle(tint,r,Offset(x,y),style = stroke)
             when (glyph) {
                 GalleryGlyph.Photos -> { rect(3f,4f,18f,16f); circle(8f,9f,1.5f); path(4f,17f,10f,12f,14f,15f,17f,11f,20f,14f) }
-                GalleryGlyph.Albums -> { path(3f,8f,3f,6f,10f,6f,12f,8f,21f,8f,21f,20f,3f,20f,3f,8f); line(5f,3f,18f,3f) }
                 GalleryGlyph.Heart -> {
                     val p = Path().apply { moveTo(12f,20f); cubicTo(8f,17f,3f,13f,3f,8.5f); cubicTo(3f,3f,10f,2f,12f,7f); cubicTo(14f,2f,21f,3f,21f,8.5f); cubicTo(21f,13f,16f,17f,12f,20f); close() }
                     drawPath(p,tint,style=stroke)
                 }
-                GalleryGlyph.More -> for (x in listOf(5f,12f,19f)) drawCircle(tint,1.4f,Offset(x,12f))
-                GalleryGlyph.Back -> { path(12f,5f,5f,12f,12f,19f); line(5f,12f,21f,12f) }
-                GalleryGlyph.Next -> { path(12f,5f,19f,12f,12f,19f); line(3f,12f,19f,12f) }
-                GalleryGlyph.Search -> { circle(10f,10f,6.4f); line(15f,15f,21f,21f) }
-                GalleryGlyph.Close -> { line(6f,6f,18f,18f); line(18f,6f,6f,18f) }
-                GalleryGlyph.Grid -> for (x in listOf(4f,14f)) for (y in listOf(4f,14f)) rect(x,y,6f,6f,1f)
-                GalleryGlyph.Share -> { path(12f,15f,12f,3f,8f,7f); line(12f,3f,16f,7f); path(5f,11f,5f,21f,19f,21f,19f,11f) }
-                GalleryGlyph.Edit -> { path(4f,16f,16f,4f,20f,8f,8f,20f,3f,21f,4f,16f); line(13f,7f,17f,11f) }
-                GalleryGlyph.Shield -> { path(12f,3f,20f,6f,19f,15f,12f,21f,5f,15f,4f,6f,12f,3f); path(8f,12f,11f,15f,16f,10f) }
-                GalleryGlyph.Settings -> { circle(12f,12f,7f); circle(12f,12f,2.5f); line(12f,2f,12f,5f); line(12f,19f,12f,22f); line(2f,12f,5f,12f); line(19f,12f,22f,12f) }
                 GalleryGlyph.Play -> path(8f,4f,20f,12f,8f,20f,8f,4f)
+                else -> Unit // Canonical drawable branches are handled above.
             }
         }
     }
@@ -87,23 +99,30 @@ internal fun GalleryAction(glyph: GalleryGlyph, label: String, enabled: Boolean 
         Text(label, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
     }
 }
+internal val galleryDestinations = listOf("Photos", "Albums", "Favorites")
+
+/** Text-led library navigation; no decorative glyph, floating pill or boxed shortcut. */
 @Composable
-internal fun GalleryNavigation(tab: String, onNavigate: (String) -> Unit, onMore: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surface) {
+internal fun GalleryNavigation(tab: String, onNavigate: (String) -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.background) {
         Column {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 2.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly) {
-                listOf("Photos" to GalleryGlyph.Photos, "Albums" to GalleryGlyph.Albums,
-                    "Favorites" to GalleryGlyph.Heart, "More" to GalleryGlyph.More).forEach { (name, glyph) ->
-                    val active = name == tab || name == "More" && tab in listOf("Trash", "Privacy")
-                    val color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    Column(Modifier.weight(1f).heightIn(min = 60.dp).clickable(role = Role.Tab) {
-                        if (name == "More") onMore() else if (name != tab) onNavigate(name)
-                    }.semantics { selected = active }.padding(vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        GalleryIcon(glyph, tint = color)
-                        Text(name, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1)
+            Row(Modifier.fillMaxWidth().navigationBarsPadding().selectableGroup().padding(horizontal = 12.dp)) {
+                galleryDestinations.forEach { name ->
+                    val active = name == tab
+                    Column(Modifier.weight(1f).heightIn(min = 56.dp).selectable(
+                        selected = active, role = Role.Tab, onClick = { if (!active) onNavigate(name) }),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.fillMaxWidth().height(3.dp), contentAlignment = Alignment.Center) {
+                            if (active) Box(Modifier.width(32.dp).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+                        }
+                        Box(Modifier.fillMaxWidth().heightIn(min = 53.dp).padding(horizontal = 4.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center) {
+                            Text(name, style = MaterialTheme.typography.titleSmall,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
                     }
                 }
             }

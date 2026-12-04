@@ -63,3 +63,5 @@ Founder rejected the installed 0.1.12-dev appearance on December 4, 2026. Replac
 - [Roadmap](docs/ROADMAP.md)
 - [Competitive objectives](docs/COMPETITIVE-OBJECTIVES.md)
 - [Integrations](docs/INTEGRATIONS.md)
+
+Navigation correction: founder rejected previous bottom glyphs. Proposed text-led Photos / Albums / Favorites navigation with secondary tools in the header and canonical GC UI action glyphs; see docs/VISUAL-CORRECTION.md. New render and founder review required.
