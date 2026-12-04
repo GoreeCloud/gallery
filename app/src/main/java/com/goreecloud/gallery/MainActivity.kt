@@ -16,6 +16,8 @@ import android.provider.MediaStore
 import android.util.Size
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.graphics.luminance
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -65,7 +67,21 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Match system icon contrast to the same light/dark preference as the shared theme.
         enableEdgeToEdge()
-        setContent { GoreeCloudExpressiveTheme { Gallery(revision, foreground) { revision++ } } }
+        setContent {
+            GoreeCloudExpressiveTheme {
+                val lightCanvas = MaterialTheme.colorScheme.background.luminance() > 0.5f
+                SideEffect {
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = lightCanvas
+                        isAppearanceLightNavigationBars = lightCanvas
+                    }
+                    if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = true
+                }
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    Gallery(revision, foreground) { revision++ }
+                }
+            }
+        }
     }
     override fun onResume() { super.onResume(); revision++; foreground = true }
     override fun onPause() { foreground = false; super.onPause() }
@@ -110,7 +126,6 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     var copyBusy by remember { mutableStateOf(false) }
     var copyResult by remember { mutableStateOf<String?>(null) }
     var selectionMenu by remember { mutableStateOf(false) }
-    var densityMenu by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
     var libraryMenu by remember { mutableStateOf(false) }
     val galleryScope = rememberCoroutineScope()
@@ -387,6 +402,11 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (current != null) Text(current.album, style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        else if (canSearch && ready && !loading && (tab != "Albums" || album != null) && visible.isNotEmpty()) {
+                            Text("${visible.size} " + (if (visible.size == 1) "item" else "items") +
+                                (if (filter != MediaFilter.All && tab != "Favorites") " · " + filter.name else ""),
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                     if (selection.isNotEmpty()) {
                         Box {
@@ -412,6 +432,17 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                                         DropdownMenuItem(text = { Text(if (filter == f) f.name + " (selected)" else f.name) },
                                             onClick = { filter = f; libraryMenu = false })
                                     }
+                                if (canSearch && (tab != "Albums" || album != null)) {
+                                    HorizontalDivider()
+                                    GridDensity.entries.forEach { option ->
+                                        DropdownMenuItem(text = { Text("Grid: " + option.name + if (option == density) " (selected)" else "") },
+                                            onClick = {
+                                                density = option
+                                                prefs.edit { putString("density", option.name) }
+                                                libraryMenu = false
+                                            })
+                                    }
+                                }
                                 if (partial) DropdownMenuItem(text = { Text("Change selected media") },
                                     onClick = { libraryMenu = false; request.launch(activity.permissions()) })
                                 HorizontalDivider()
@@ -565,24 +596,15 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                         }
                     }
                 } else {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("${visible.size} items" + if (filter != MediaFilter.All && tab != "Favorites") " · " + filter.name else "",
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        Box {
-                            GalleryIconButton(GalleryGlyph.Grid, "Grid density: " + density.name, onClick = { densityMenu = true })
-                            DropdownMenu(expanded = densityMenu, onDismissRequest = { densityMenu = false }) {
-                                GridDensity.entries.forEach { option ->
-                                    DropdownMenuItem(text = { Text(if (option == density) option.name + " (selected)" else option.name) },
-                                        onClick = {
-                                            density = option
-                                            prefs.edit { putString("density", option.name) }
-                                            densityMenu = false
-                                        })
-                                }
-                            }
-                        }
+                    if (visible.isEmpty() && !loading && ready) {
+                        if (tab == "Favorites" && query.isBlank()) {
+                            GalleryEmpty("No favorites yet", "Open a photo and tap the star to keep it here.",
+                                Modifier.weight(1f), glyph = GalleryGlyph.Favorite)
+                        } else if (items.isEmpty() && query.isBlank()) {
+                            GalleryEmpty("No media available", "Photos and videos you allow Gallery to access will appear here.",
+                                Modifier.weight(1f))
+                        } else GalleryEmpty("No matching media", "Try another filter or search.", Modifier.weight(1f))
                     }
-                    if (visible.isEmpty() && !loading && ready) GalleryEmpty("No matching media", "Try another filter or search.", Modifier.weight(1f))
                     val days = remember(visible) { groupByDay(visible, ZoneId.systemDefault()) }
                     if (days.isNotEmpty()) LazyVerticalGrid(GridCells.Adaptive(density.cellDp.dp), Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),

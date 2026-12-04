@@ -142,10 +142,10 @@ internal fun GallerySettingRow(glyph: GalleryGlyph, title: String, subtitle: Str
     }
 }
 @Composable
-internal fun GalleryEmpty(title: String, message: String, modifier: Modifier = Modifier) {
+internal fun GalleryEmpty(title: String, message: String, modifier: Modifier = Modifier, glyph: GalleryGlyph = GalleryGlyph.Photos) {
     Box(modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            GalleryIcon(GalleryGlyph.Photos, Modifier.size(36.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+            GalleryIcon(glyph, Modifier.size(36.dp), MaterialTheme.colorScheme.onSurfaceVariant)
             Text(title, style = MaterialTheme.typography.titleLarge)
             Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
