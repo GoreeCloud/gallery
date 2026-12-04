@@ -3,6 +3,10 @@ package com.goreecloud.gallery
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import kotlinx.coroutines.flow.collect
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -197,10 +201,51 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
         if (Build.VERSION.SDK_INT >= 33) activity.allowed(Manifest.permission.READ_MEDIA_IMAGES) &&
             activity.allowed(Manifest.permission.READ_MEDIA_VIDEO)
         else activity.allowed(Manifest.permission.READ_EXTERNAL_STORAGE)
+    var mediaChanges by remember { mutableLongStateOf(0L) }
+    var appliedChanges by remember { mutableLongStateOf(0L) }
     val old = Build.VERSION.SDK_INT < 33 && activity.allowed(Manifest.permission.READ_EXTERNAL_STORAGE)
     val partial = Build.VERSION.SDK_INT >= 34 && activity.allowed(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
     val photos = old || activity.allowed(Manifest.permission.READ_MEDIA_IMAGES) || partial
     val videos = old || activity.allowed(Manifest.permission.READ_MEDIA_VIDEO) || partial
+    // Listen only while Gallery is visible and the corresponding access is authorized.
+    // Notifications are hints, not data: always requery with the existing permission gates.
+    DisposableEffect(activity, foreground, photos, videos) {
+        val resolver = activity.contentResolver
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { mediaChanges++ }
+            override fun onChange(selfChange: Boolean, uri: Uri?) { mediaChanges++ }
+        }
+        var registered = false
+        if (foreground && (photos || videos)) {
+            try {
+                if (photos) {
+                    resolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer)
+                    registered = true
+                }
+                if (videos) {
+                    resolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, observer)
+                    registered = true
+                }
+            } catch (_: SecurityException) {
+                // Manual refresh and resume revalidation remain available.
+            } catch (_: IllegalArgumentException) {
+                // Provider unavailable; resume/manual refresh remain available.
+            }
+        }
+        onDispose { if (registered) resolver.unregisterContentObserver(observer) }
+    }
+    val refreshAllowed = foreground && !copyBusy && !albumTrashBusy && editorUri == null &&
+        copyTargets == null && pendingShare == null && collectionTargets == null &&
+        albumTrashPlan == null && batchHideTargets == null && !loading
+    LaunchedEffect(refreshAllowed) {
+        if (refreshAllowed) snapshotFlow { mediaChanges }.collect { seen ->
+            if (seen != appliedChanges) {
+                delay(750)
+                appliedChanges = mediaChanges
+                refresh()
+            }
+        }
+    }
     // Never render or share the previous permission snapshot while a resume/reselection is revalidated.
     val ready = loadedRevision == revision && loadedAccess == (photos to videos)
     val allItems = if (ready) loadedItems else emptyList()
