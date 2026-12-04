@@ -15,7 +15,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun CollectionLibraryScreen(collections: List<VirtualCollection>?, visible: List<MediaEntry>,
+internal fun CollectionLibraryScreen(collections: List<VirtualCollection>?, visible: List<MediaEntry>, cornerRadiusDp: Int,
     onCreate: () -> Unit, onOpen: (String) -> Unit, onRename: (VirtualCollection) -> Unit, onDelete: (VirtualCollection) -> Unit) {
     if (collections == null) {
         GalleryEmpty("Collections unavailable", "The stored collection records could not be validated. Existing records are preserved.", Modifier.fillMaxSize())
@@ -35,7 +35,7 @@ internal fun CollectionLibraryScreen(collections: List<VirtualCollection>?, visi
                 var menu by remember(value.id) { mutableStateOf(false) }
                 Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).clickable { onOpen(value.id) }.padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(64.dp).clip(RoundedCornerShape(cornerRadiusDp.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
                         if (cover == null) GalleryIcon(GalleryGlyph.Collection) else Thumbnail(cover, Modifier.fillMaxSize())
                     }
                     Column(Modifier.weight(1f)) {
