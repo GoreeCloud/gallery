@@ -43,7 +43,8 @@ fun groupByDay(items: List<MediaEntry>, zone: ZoneId): List<MediaDay> =
 data class MediaAlbum(val key: String, val title: String, val entries: List<MediaEntry>)
 fun groupAlbums(items: List<MediaEntry>): List<MediaAlbum> =
     items.groupBy { it.albumKey }.map { (key, entries) ->
-        MediaAlbum(key, entries.first().album, entries.sortedByDescending { it.taken })
+        val ordered = entries.sortedWith(compareByDescending<MediaEntry> { it.taken }.thenBy { it.uri })
+        MediaAlbum(key, ordered.first().album, ordered)
     }.sortedWith(compareBy<MediaAlbum> { it.title.lowercase(java.util.Locale.ROOT) }.thenBy { it.key })
 
 // Include volume + relative path (or legacy bucket identity) rather than conflating same-name folders.

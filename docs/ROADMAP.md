@@ -5,7 +5,7 @@ Goal: a reliable, native, local-first Android gallery suitable for everyday fami
 | Phase | Status | Gate |
 | --- | --- | --- |
 | Foundation (0.1.x) | Developer preview | Timeline, viewer, album identity, local permissions, original-safe editing, trash/restore, duplicate review |
-| Editor refinement | In progress | PR #8 integrated after hosted CI; 0.1.8-dev candidate original comparison and undo correction require CI |
+| Editor refinement | In progress | PR #9 integrated after hosted CI; 0.1.9-dev candidate removes album/trash card wrappers and compacts density controls; CI pending |
 | Qualification | Open | Approved icon before any installation; physical Android synthetic-media tests; accessibility, performance and visual fidelity |
 | Integration | Open | Applicable UI, Mesh, Identity, GoreeShield and Wardveil contracts; no forced online dependency |
 | Release preparation | Open | License/notices, exact source and artifact verification, signing custody, upgrade/rollback, release notes |

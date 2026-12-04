@@ -25,6 +25,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -108,6 +110,7 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     var copyBusy by remember { mutableStateOf(false) }
     var copyResult by remember { mutableStateOf<String?>(null) }
     var selectionMenu by remember { mutableStateOf(false) }
+    var densityMenu by remember { mutableStateOf(false) }
     val galleryScope = rememberCoroutineScope()
     var trashEntries by remember { mutableStateOf(emptyList<MediaEntry>()) }
     var trashRevision by remember { mutableIntStateOf(-1) }
@@ -236,8 +239,8 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
     }
     val activeFilter = if (tab == "Favorites") MediaFilter.Favorites else filter
     val visible = remember(items, query, activeFilter, favorites, album) { filterMedia(items, query, activeFilter, favorites, album) }
-    val current = items.firstOrNull { it.uri == opened }
-    val albumTitle = items.firstOrNull { it.albumKey == album }?.album
+    val current = remember(items, opened) { items.firstOrNull { it.uri == opened } }
+    val albumTitle = remember(items, album) { items.firstOrNull { it.albumKey == album }?.album }
     LaunchedEffect(slideshow, ready, foreground, current?.uri, visible, slideSeconds, editorUri, copyTargets, pendingShare) {
         if (!slideshow) return@LaunchedEffect
         val uri = current?.uri
@@ -325,7 +328,13 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
             TopAppBar(title = { Text(if (selection.isNotEmpty()) "${selection.size} selected" else current?.name ?: albumTitle ?: "Gallery", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     if (current != null || selection.isNotEmpty() || album != null)
-                        TextButton(onClick = { slideshow = false; opened = null; selection = emptySet(); album = null }) { Text("Back") }
+                        TextButton(onClick = {
+                            when {
+                                current != null -> { slideshow = false; opened = null }
+                                selection.isNotEmpty() -> selection = emptySet()
+                                else -> album = null
+                            }
+                        }) { Text("Back") }
                 }, actions = {
                     if (selection.isNotEmpty()) {
                         TextButton(enabled = ready && !copyBusy, onClick = { selectionMenu = true }) { Text("Actions") }
@@ -395,13 +404,19 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                 if (trashError) Text("Trash is unavailable with the current permissions or media provider.")
                 else if (!trashReady) LinearProgressIndicator(Modifier.fillMaxWidth())
                 else if (trashEntries.isEmpty()) Text("No accessible trashed media.")
-                else LazyVerticalGrid(GridCells.Adaptive(148.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                else LazyColumn(Modifier.weight(1f)) {
                     items(trashEntries, key = { it.uri }) { entry ->
-                        Card {
-                            Thumbnail(entry, Modifier.fillMaxWidth().aspectRatio(1.3f))
-                            Text(entry.name, Modifier.padding(horizontal = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Thumbnail(entry, Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)))
+                            Column(Modifier.weight(1f)) {
+                                Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(entry.album, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                             TextButton(onClick = { restore(entry) }) { Text("Restore") }
                         }
+                        HorizontalDivider()
                     }
                 }
             } else if (tab == "Privacy") {
@@ -434,25 +449,39 @@ fun Gallery(revision: Int, foreground: Boolean, refresh: () -> Unit) {
                 if (loading || !ready) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (tab == "Albums" && album == null) {
                     val groups = remember(visible) { groupAlbums(visible) }
-                    LazyVerticalGrid(GridCells.Adaptive(150.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyColumn(Modifier.weight(1f)) {
                         items(groups, key = { it.key }) { group ->
-                            val name = group.title
-                            val entries = group.entries
-                            Card(onClick = { album = group.key; query = "" }) {
-                                Thumbnail(entries.first(), Modifier.fillMaxWidth().aspectRatio(1.3f))
-                                Text(name, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${entries.size} items", modifier = Modifier.padding(start = 10.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall)
+                            Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open album") {
+                                album = group.key; query = ""
+                            }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                Thumbnail(group.entries.first(), Modifier.size(72.dp).clip(RoundedCornerShape(8.dp)))
+                                Column(Modifier.weight(1f)) {
+                                    Text(group.title, style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text("${group.entries.size} items", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Text("›", style = MaterialTheme.typography.headlineSmall)
                             }
+                            HorizontalDivider()
                         }
                     }
+                    if (groups.isEmpty() && !loading && ready) Text("No matching albums.")
                 } else {
-                    Text("${visible.size} items", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        GridDensity.entries.forEach { option ->
-                            FilterChip(selected = density == option, onClick = {
-                                density = option
-                                prefs.edit().putString("density", option.name).apply()
-                            }, label = { Text(option.name) })
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${visible.size} items", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                        Box {
+                            TextButton(onClick = { densityMenu = true }) { Text("Grid: " + density.name) }
+                            DropdownMenu(expanded = densityMenu, onDismissRequest = { densityMenu = false }) {
+                                GridDensity.entries.forEach { option ->
+                                    DropdownMenuItem(text = { Text(if (option == density) option.name + " (selected)" else option.name) },
+                                        onClick = {
+                                            density = option
+                                            prefs.edit().putString("density", option.name).apply()
+                                            densityMenu = false
+                                        })
+                                }
+                            }
                         }
                     }
                     if (visible.isEmpty() && !loading && ready) Text("No matching media.")

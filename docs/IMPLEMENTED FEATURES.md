@@ -10,7 +10,8 @@ Native Android source only (min SDK 26, target 35). API-specific behavior is qua
 | Organization | Multi-select, original sharing with disclosure, SHA-256 checked copy-first album creation | Android 10+ copies, max 20; accessible source stream only; no arbitrary moves |
 | Recovery | Android system-confirmed trash and restore | Android 11+; provider visibility varies; no permanent deletion |
 | Editor | Rotate, flip, aspect and freeform crops, brightness, contrast, saturation, warmth, seven presets, 50-step bounded history | New JPEG up to 2048px; metadata/animation/transparency not preserved; originals never opened for write |
-| Comparison | Candidate original/edited toggle, separate presentation state; save and edits paused while original shown | 0.1.8-dev candidate, CI and device qualification pending |
+| Comparison | Original/edited toggle, separate presentation state; save and edits paused while original shown | 0.1.8-dev exact PR hosted CI passed; device qualification pending |
+| Browsing refinement | Flat lazy album/trash rows, compact density menu, stable album cover and contextual Back | 0.1.9-dev candidate; visual fidelity and CI pending |
 | Duplicates | In-memory exact accessible-byte review and paged comparison | 500 candidates / 1 GiB declared size; no automatic removal |
 | Privacy | No Internet permission, account, telemetry or automatic upload; backup disabled in manifest | Original-file sharing/copy may retain metadata; no centralized runtime enforcement claim |
 
