@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
     <application android:label="GoreeCloud Gallery" android:icon="@mipmap/gallery_launcher" android:roundIcon="@mipmap/gallery_launcher" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/gallery_data_extraction" android:theme="@android:style/Theme.Material.Light.NoActionBar">
-        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.privatephotos" android:exported="false" android:grantUriPermissions="true">
+        <provider android:name=".PrivatePhotoProvider" android:authorities="${applicationId}.privatephotos" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/gallery_private_share_paths"/>
         </provider>
         <activity android:name=".MainActivity" android:exported="true">

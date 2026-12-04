@@ -15,6 +15,8 @@ import java.io.File
 import java.io.InputStream
 import java.util.UUID
 
+class PrivatePhotoProvider : FileProvider()
+
 internal const val PRIVATE_SHARE_EDGE = 2048
 private const val MAX_SHARE_BYTES = 32L * 1024 * 1024
 private const val MAX_CACHE_BYTES = 64L * 1024 * 1024
