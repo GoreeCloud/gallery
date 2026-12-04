@@ -1,0 +1,53 @@
+name: Android synthetic runtime
+on:
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'gc-ui-compose/**'
+      - 'scripts/synthetic-runtime.py'
+      - '.github/workflows/synthetic-runtime.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b843efb9b913146b38da2eaa7aeddf76074ae1ad
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          gradle-version: '9.4.1'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+      - name: Assemble exact candidate
+        run: |
+          sdkmanager --install "platforms;android-37.1" "build-tools;36.0.0"
+          python3 scripts/verify-branding.py
+          gradle :app:assembleDebug
+      - name: Boot disposable synthetic-only emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test -c /dev/kvm
+          # Scoped to this disposable CI VM, never a self-hosted or production host.
+          if ! test -r /dev/kvm || ! test -w /dev/kvm; then
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          test -r /dev/kvm && test -w /dev/kvm
+          sdkmanager --install "emulator" "platform-tools" "system-images;android-36;default;x86_64"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/gallery-ci-avd"
+          mkdir -m 700 "$ANDROID_AVD_HOME"
+          printf 'no\n' | avdmanager create avd --name gallery_ci_synthetic --package "system-images;android-36;default;x86_64" --device "pixel_6"
+          "$ANDROID_HOME/emulator/emulator" -avd gallery_ci_synthetic -port 5554 -skin 1080x2400 -memory 2048 -cores 2 -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim > "$RUNNER_TEMP/gallery-emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          timeout 120 adb -s emulator-5554 wait-for-device
+          python3 scripts/synthetic-runtime.py app/build/outputs/apk/debug/app-debug.apk

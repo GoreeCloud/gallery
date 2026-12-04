@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Synthetic-only runtime smoke test. Refuses physical or non-CI devices."""
+import hashlib
+import os
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+import zlib
+
+SERIAL = "emulator-5554"
+AVD = "gallery_ci_synthetic"
+PACKAGE = "com.goreecloud.gallery"
+FOLDER = "/sdcard/Pictures/GC-SMOKE"
+NAMES = ("GC-SMOKE-A.png", "GC-SMOKE-B.png")
+
+def run(*args, timeout=30):
+    return subprocess.run(args, check=True, capture_output=True, text=True, timeout=timeout).stdout
+
+def adb(*args, timeout=30):
+    return run("adb", "-s", SERIAL, *args, timeout=timeout)
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+def guard():
+    require(os.environ.get("GITHUB_ACTIONS") == "true" and
+            os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted",
+            "Synthetic smoke requires an ephemeral GitHub-hosted runner")
+    attached = [line.split()[0] for line in run("adb", "devices").splitlines()[1:] if line.strip()]
+    require(attached == [SERIAL], "Refusing unexpected attached devices")
+    require(adb("emu", "avd", "name").splitlines()[0].strip() == AVD, "Unexpected AVD")
+    require(adb("shell", "getprop", "ro.kernel.qemu").strip() == "1", "Not an emulator")
+
+def wait_for(predicate, label, seconds=60):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(1)
+    raise RuntimeError("Timed out: " + label)
+
+def inventory(kind):
+    raw = adb("shell", "content", "query", "--uri", f"content://media/external/{kind}/media",
+              "--projection", "_display_name")
+    if "Error" in raw or "Exception" in raw:
+        raise RuntimeError("Media provider unavailable")
+    if "No result found" in raw:
+        return []
+    rows = re.findall(r"_display_name=([^\r\n]+)", raw)
+    require(len(rows) == len(re.findall(r"^Row:", raw, re.M)), "Unparseable media inventory")
+    return sorted(rows)
+
+def png(path, size, rgb):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+    scan = (b"\0" + bytes(rgb) * size) * size
+    data = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size,size,8,2,0,0,0))
+    data += chunk(b"IDAT", zlib.compress(scan)) + chunk(b"IEND", b"")
+    path.write_bytes(data)
+    return hashlib.sha256(data).hexdigest()
+
+def ui():
+    adb("shell", "uiautomator", "dump", "/sdcard/gc-smoke-window.xml", timeout=25)
+    raw = adb("shell", "cat", "/sdcard/gc-smoke-window.xml")
+    return list(ET.fromstring(raw).iter("node"))
+
+def find(nodes, label):
+    return [n for n in nodes if n.get("package") == PACKAGE and
+            (n.get("text") == label or label in (n.get("content-desc") or "").split(", "))]
+
+def point(n):
+    xy = list(map(int, re.findall(r"\d+", n.get("bounds", ""))))
+    require(len(xy) == 4 and xy[2] > xy[0] and xy[3] > xy[1], "Invalid UI bounds")
+    return ((xy[0]+xy[2])//2, (xy[1]+xy[3])//2)
+
+def locate(label, seconds=40):
+    match = []
+    def check():
+        match[:] = find(ui(), label)
+        return bool(match)
+    wait_for(check, label, seconds)
+    return max(match, key=lambda n: point(n)[1])
+
+def tap(label, seconds=40):
+    x,y = point(locate(label, seconds))
+    adb("shell", "input", "tap", str(x), str(y))
+    time.sleep(.7)
+
+def long_press(label):
+    x,y = point(locate(label))
+    adb("shell", "input", "swipe", str(x), str(y), str(x), str(y), "850")
+    time.sleep(.8)
+
+def back():
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(.7)
+
+def absent(label, anchor):
+    locate(anchor)
+    require(not find(ui(), label), "Unexpected visible synthetic item: " + label)
+
+def main(apk):
+    guard()
+    wait_for(lambda: adb("shell", "getprop", "sys.boot_completed").strip() == "1", "boot", 150)
+    guard()
+    adb("shell", "svc", "wifi", "disable")
+    adb("shell", "svc", "data", "disable")
+    adb("shell", "wm", "dismiss-keyguard")
+    for key in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+        adb("shell", "settings", "put", "global", key, "0")
+    # A fresh boot may report completion before external_primary is mounted.
+    def empty_inventory():
+        try:
+            images, videos = inventory("images"), inventory("video")
+        except (RuntimeError, subprocess.SubprocessError):
+            return False
+        require(images == [] and videos == [], "Fresh emulator contains unexpected media")
+        return True
+    wait_for(empty_inventory, "empty mounted media volume", 90)
+    require(not adb("shell", "pm", "list", "packages", PACKAGE).strip(), "Gallery already installed")
+    adb("shell", "mkdir", "-p", FOLDER)
+    hashes = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, size, color in zip(NAMES, (96,128), ((62,83,158),(91,151,121))):
+            path = Path(tmp) / name
+            hashes[name] = png(path,size,color)
+            adb("push", str(path), FOLDER + "/" + name)
+            adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+                "-d", "file://" + FOLDER + "/" + name)
+    wait_for(lambda: inventory("images") == sorted(NAMES), "two synthetic media rows", 90)
+    require(inventory("video") == [], "Unexpected video rows")
+    adb("install", "--no-streaming", str(apk), timeout=120)
+    for perm in ("READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO"):
+        adb("shell", "pm", "grant", PACKAGE, "android.permission." + perm)
+    adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity", timeout=45)
+    locate(NAMES[0])
+    locate(NAMES[1])
+    print("PASS synthetic library and app launch", flush=True)
+    long_press(NAMES[0])
+    tap("Add to favorites")
+    tap("Favorites")
+    locate(NAMES[0])
+    absent(NAMES[1], NAMES[0])
+    tap("Photos")
+    long_press(NAMES[0])
+    locate("Remove from favorites")
+    tap("Hide in Gallery")
+    absent(NAMES[0], NAMES[1])
+    print("PASS context menu, favorite, hide", flush=True)
+    tap("Settings")
+    locate("Extra rounded (default)")
+    locate("Comfortable (default)")
+    tap("Hidden media")
+    locate(NAMES[0])
+    absent(NAMES[1], NAMES[0])
+    long_press(NAMES[0])
+    tap("Unhide in Gallery")
+    locate("No accessible hidden media")
+    back()
+    locate("Photo corners")
+    # Scroll the settings content, not the navigation bar.
+    for _ in range(5):
+        if find(ui(), "Library storage"):
+            break
+        size = re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1]
+        w,h = map(int,size)
+        adb("shell", "input", "swipe", str(w//2), str(h*3//4), str(w//2), str(h//3), "350")
+        time.sleep(.5)
+    tap("Library storage")
+    locate("Known media size")
+    locate("2 accessible items · 0 unknown sizes")
+    locate(NAMES[0]); locate(NAMES[1])
+    print("PASS unhide, preferences, scoped storage count and review", flush=True)
+    for name in NAMES:
+        actual = adb("shell", "sha256sum", FOLDER + "/" + name).split()[0]
+        require(actual == hashes[name], "Synthetic original changed")
+    require(inventory("images") == sorted(NAMES) and inventory("video") == [], "Media inventory changed")
+    print("PASS original hashes and final inventory; no trash/delete performed", flush=True)
+
+if __name__ == "__main__":
+    require(len(sys.argv) == 2 and Path(sys.argv[1]).is_file(), "Usage: synthetic-runtime.py APK")
+    main(Path(sys.argv[1]).resolve())

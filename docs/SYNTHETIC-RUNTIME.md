@@ -1,0 +1,7 @@
+# Synthetic runtime qualification
+
+The local 0.1.17-dev head 1bdb2c6 passed 79/79 JVM tests, all 90 Gradle tasks and zero lint errors (four warnings). Hosted build 47394939986 passed. The lower-resolution local emulator attempt (720x1600; -dpi-device ignored by emulator) reduced available RAM to 409 MiB before boot; stopped exact isolated AVD before installation. Production KVM permissions unchanged.
+
+This dependent QA branch adds a separate bounded GitHub-hosted Linux runtime job using the already pinned build actions, the official Android API36 x86_64 image, no new app dependencies and no credentials. It refuses non-GitHub-hosted, non-emulator, unexpected AVD or additional attached devices; requires empty media inventory before seeding two generated PNGs, checks exact synthetic inventory, grants media permissions only in the disposable emulator, disables guest Wi-Fi/mobile data, checks long-press favorite/hide/unhide, preferences, storage counts and original SHA-256. The source is a first smoke candidate, not a passed runtime or VFS gate. No actual trash/restore, video, accessibility or visual acceptance asserted. The job is bounded to 25 minutes and never targets the owner's phone or VPS. KVM ACL, if required, is limited to the ephemeral hosted runner account.
+
+References: https://docs.github.com/en/actions/reference/runners/github-hosted-runners and https://developer.android.com/studio/run/emulator-commandline.
