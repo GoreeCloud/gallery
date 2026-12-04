@@ -4,7 +4,7 @@ These are development priorities, not promised dates or existing capabilities.
 
 | Priority | Work | Acceptance |
 | --- | --- | --- |
-| P0 | Official Mosaic Stack icon review and adaptive launcher integration | Founder approval; exact artwork provenance, adaptive masks, package resource readback; no installation beforehand |
+| P0 | Official Mosaic Stack native qualification | Founder approval and canonical source complete; candidate resources require CI, package resource readback, adaptive masks and rendered acceptance; no installation before package verification |
 | P0 | Device acceptance using synthetic media | Permission grant/revoke, selected-media changes, trash/restore, save-copy original hash, copy integrity, slideshow lifecycle and rotation on supported Android |
 | P0 | Visual Fidelity Standard | Approved content-first concept, actual matched screenshots, accessible controls, no generic card-first layout, corrected comparison evidence. Candidate flat album/trash rows and density menu need rendered review. |
 | P1 | Large-library performance | Bounded query/thumbnail work, measured scrolling/memory/cancellation with synthetic 1k/10k items; thresholds set against verified devices |

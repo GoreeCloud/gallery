@@ -16,9 +16,9 @@ Android SDK 37.1, JDK 21, Gradle 9.4.1 (verify availability). Run:
     gradle :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 
 ## Gates and limitations
-Developer preview. Official product icon, device acceptance, release signing, accessibility and large-library profiling are pending. No installation or deployment until the icon is verified. No full-resolution or RAW editor, hidden vault, automated duplicate cleanup, cloud sync, face recognition, or centralized MIPS runtime integration. Permission snapshots are hidden until revalidated on resume; physical permission and zoom acceptance remain pending. No real family media used in tests. Android 8/9 preview decoding is downsampled; video thumbnails require Android 10+.
+Developer preview. The Mosaic Stack icon has founder visual approval; native icon integration is a 0.1.10-dev candidate. Package and mask acceptance, device acceptance, release signing, accessibility and large-library profiling remain pending. No installation or deployment until the icon is verified. No full-resolution or RAW editor, hidden vault, automated duplicate cleanup, cloud sync, face recognition, or centralized MIPS runtime integration. Permission snapshots are hidden until revalidated on resume; physical permission and zoom acceptance remain pending. No real family media used in tests. Android 8/9 preview decoding is downsampled; video thumbnails require Android 10+.
 
-License: MIT, with separately retained upstream UI MIT license. AndroidX and Android SDK retain their respective upstream licenses.
+Software license: MIT, with separately retained upstream UI MIT license. The approved brand artwork and native visual derivatives are excluded from the software license; see [branding provenance and rights](branding/README.md). AndroidX and Android SDK retain their respective upstream licenses.
 
 ### Album copying (Android 10+)
 Select up to 20 supported photos/videos, then choose Actions → Copy to album (or Copy from the viewer). Enter a new or existing Gallery album name. Copies are streamed to new app-owned pending MediaStore rows in `DCIM/GoreeCloud Gallery/<name>/`, with byte count and SHA-256 readback checked before publishing each item. Originals are never opened for writing. The Android-accessible source stream is copied without re-encoding; embedded metadata may remain, and Android may redact location data. Verification compares the copied accessible bytes, not necessarily the unredacted physical original. Unsupported formats are rejected; partial success is reported and already-published copies remain. Empty physical albums, arbitrary folder moves, and runtime provider/device qualification are not yet supported.
@@ -38,8 +38,11 @@ Undo and redo retain up to 50 preceding edit snapshots in memory for the current
 ### Original comparison (0.1.8-dev)
 View original toggles to a bounded, unedited preview without changing edit history. Editing and save-copy are paused until Return to edits; the original is never written. Returning a continuous slider to its starting value removes the redundant undo step. The preview is not a full-resolution comparison. Exact PR #9 hosted build/test/lint passed ([run 47372531720](https://github.com/GoreeCloud/gallery/actions/runs/47372531720)); device acceptance remains pending.
 
-### Content-first browsing (0.1.9-dev candidate)
-Albums and recoverable trash use flat, lazy thumbnail rows without card wrappers. Grid density is a compact menu beside the item count; the photo grid remains media-first. Album covers use deterministic URI tie ordering, and Back closes the active viewer or selection before leaving its album. Hosted and actual-device visual/accessibility acceptance remain pending for this candidate.
+### Content-first browsing (0.1.9-dev)
+Albums and recoverable trash use flat, lazy thumbnail rows without card wrappers. Grid density is a compact menu beside the item count; the photo grid remains media-first. Album covers use deterministic URI tie ordering, and Back closes the active viewer or selection before leaving its album. Exact PR #10 hosted CI passed ([run 47373529014](https://github.com/GoreeCloud/gallery/actions/runs/47373529014)); visual/device acceptance remains pending.
+
+### Official icon integration (0.1.10-dev candidate)
+Approved Mosaic Stack source is pinned to brand-assets commit cf65a324f80e5178c08a2be49817f8d9a3c90e48. Native legacy and adaptive vector resources use the original geometry and colors; adaptive foreground is centered and uniformly scaled to stay within a conservative 66dp safe circle. Source integrity checks run in CI; actual launcher rendering and APK inspection are separate gates. No external artwork rights are granted.
 
 ## Development records
 - [Changelogs](docs/CHANGELOGS.md)
