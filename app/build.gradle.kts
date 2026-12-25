@@ -52,6 +52,9 @@ dependencies {
     // Only the parts that read files on this phone. The network parts stay out.
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")
     implementation("io.coil-kt.coil3:coil-gif:3.7.0")
+    constraints {
+        implementation("com.google.guava:guava:33.8.0-android") { because("Media3 brings a version with GHSA-xxph-c9ww-hj94") }
+    }
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
     androidTestImplementation("androidx.test:core:1.7.0")

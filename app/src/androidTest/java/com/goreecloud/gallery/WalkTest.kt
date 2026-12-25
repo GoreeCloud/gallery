@@ -65,6 +65,11 @@ class WalkTest {
 
     private fun count(): Int = app.contentResolver.query(MediaStore.Files.getContentUri("external"), arrayOf("_id"), "media_type IN (1, 3)", null, null)!!.use { it.count }
 
+    /** The photos that Gallery itself saved from a video during this walk. */
+    private fun savedFrames(): List<Uri> = app.contentResolver.query(
+        MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf("_id"), "relative_path = ? AND owner_package_name = ?", arrayOf("Pictures/Gallery/", app.packageName), null,
+    )!!.use { row -> buildList { while (row.moveToNext()) add(android.content.ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, row.getLong(0))) } }.also { assertEquals(1, it.size) }
+
     private fun source(name: String): Bitmap? {
         val id = app.resources.getIdentifier("welcome_$name", "drawable", app.packageName)
         return if (id != 0) BitmapFactory.decodeResource(app.resources, id)
@@ -165,7 +170,7 @@ class WalkTest {
         // Videos.
         tap("Videos"); find(By.descStartsWith("Video, ")); shot("20-videos"); find(By.descStartsWith("Video, ")).click()
         find(By.desc("Pause")).click(); find(By.desc("Play")); shot("21-player")
-        press("One frame forward"); tap("Save frame"); find(By.text("Saved in the Gallery album"))
+        press("One frame forward"); tap("Save frame"); find(By.text("Saved in the Gallery album")); made += savedFrames()
         press("Turn sound off"); find(By.desc("Turn sound on"))
         device.setOrientationLeft(); Thread.sleep(1500); find(By.desc("Play")); shot("22-player-wide")
         device.setOrientationNatural(); Thread.sleep(1000); press("Back")
@@ -181,6 +186,7 @@ class WalkTest {
         app.startActivity(Intent(app, PickActivity::class.java).setAction(Intent.ACTION_GET_CONTENT).setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         find(By.textStartsWith("Photos for")); photos()[0].click(); photos()[1].click()
         find(By.text("Add 2 items")); shot("31-picker"); press("Cancel")
+        File(shots, "finished").writeText("The walk reached its end")
     }
 
     /** The view that other apps get has no place in it, while the photo itself keeps it. */

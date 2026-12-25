@@ -22,3 +22,6 @@ done
 rm -rf screens
 "${adb[@]}" pull /sdcard/Android/data/com.goreecloud.gallery/files/shots screens || true
 grep -q '^OK (' walk.txt
+# A skipped test also counts as OK for Android, so the walk itself must have reached its end.
+[ -f screens/finished ] || { echo "The walk was skipped or stopped early."; exit 1; }
+rm screens/finished

@@ -294,8 +294,9 @@ private fun BoxScope.DateHandle(state: LazyListState, count: Int, padding: Paddi
             Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
         ) {
             AnimatedVisibility(moving, enter = fadeIn(), exit = fadeOut()) {
+                val month by remember(count) { derivedStateOf { label(state.firstVisibleItemIndex) } }
                 Text(
-                    label(state.firstVisibleItemIndex),
+                    month,
                     Modifier.shadow(6.dp, RoundedCornerShape(20.dp)).background(Paint.brand).padding(horizontal = 16.dp, vertical = 9.dp),
                     Paint.onBrand, fontSize = 15.sp, fontWeight = Strong,
                 )
