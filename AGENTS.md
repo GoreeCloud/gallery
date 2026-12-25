@@ -13,13 +13,19 @@
 - Check the license, maintenance, permissions and known vulnerabilities of a library or model before adding it. Do not copy code from Fossify Gallery or TIDY, which are GPL-3.0.
 - Use made-up pictures in tests. Never commit a personal photo, private address, device name or credential.
 - Never describe a planned feature as working. Update the affected files in `docs/` in the same pull request.
-- `main` is protected. Every change needs a pull request with the `docs` check passing.
+- `main` is protected. Every change needs a pull request with its checks passing.
 
-Verify: `python3 scripts/check_docs.py`
+Verify:
+- `python3 scripts/check_docs.py` and `python3 -m unittest discover -s ci`
+- `gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease`
+- `python3 ci/check_apk.py AAPT2 APK` for every finished APK
+
+Never run `connectedAndroidTest` or `ci/walk.sh` on a real phone. Tests may remove only the pictures they made.
+A new or updated library needs its checksum in `gradle/verification-metadata.xml`.
 
 | Document control | Value |
 | --- | --- |
-| Status | Planning |
-| Internal document revision | rev.1 |
+| Status | In development |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T16:01:33+00:00 |
+| Last edited | 2026-12-25T20:32:16+00:00 |

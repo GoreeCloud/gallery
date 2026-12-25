@@ -1,6 +1,6 @@
 # Roadmap
 
-Nothing is built yet. There are no dates. A stage starts when the one before it is done.
+The first version of stage 1 is built. Its speed on a real phone and its last checks are open. There are no dates. A stage starts when the one before it is done.
 
 | Stage | Result | Done when |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ Gallery is not called stable before all of these pass.
 
 | Document control | Value |
 | --- | --- |
-| Status | Planning |
-| Internal document revision | rev.1 |
+| Status | In development |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T16:01:33+00:00 |
+| Last edited | 2026-12-25T20:32:16+00:00 |
