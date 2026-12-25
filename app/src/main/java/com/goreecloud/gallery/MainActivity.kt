@@ -38,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 
@@ -95,7 +96,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                SnackbarHost(bar, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 88.dp).widthIn(max = 520.dp)) { Snackbar(it, shape = RoundedCornerShape(26.dp)) }
+                SnackbarHost(bar, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 88.dp + 14.dp * (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f)).widthIn(max = 520.dp)) { Snackbar(it, shape = RoundedCornerShape(26.dp)) }
             }
         }
     }

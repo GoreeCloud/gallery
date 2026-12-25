@@ -9,8 +9,8 @@ android {
         applicationId = "com.goreecloud.gallery"
         minSdk = 30
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0-dev"
+        versionCode = 2
+        versionName = "0.1.1-dev"
         // Shown on the About page. Hosted builds pass the exact commit and its date.
         buildConfigField("String", "REVISION", "\"" + (System.getenv("GC_REVISION") ?: "local").take(12) + "\"")
         buildConfigField("String", "BUILD_DATE", "\"" + (System.getenv("GC_BUILD_DATE") ?: "local build").take(12) + "\"")

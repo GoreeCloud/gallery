@@ -1,122 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.goreecloud.gallery
 
-import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.net.Uri
-import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
-import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Direction
-import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.UiObject2
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.util.regex.Pattern
 
-/**
- * Uses the real app on an emulator with made-up pictures, and keeps a picture of every screen.
- * It stops before it does anything on a real phone or where photos already exist, and it removes only what it made.
- */
+/** Goes through the whole app once, as a person would. */
 @RunWith(AndroidJUnit4::class)
-class WalkTest {
-    private val tools = InstrumentationRegistry.getInstrumentation()
-    private val app = tools.targetContext
-    private val device = UiDevice.getInstance(tools)
-    private val shots = File(app.getExternalFilesDir(null), "shots")
-    private val made = ArrayList<Uri>()
-
-    @Before fun start() {
-        assumeTrue("Only for an emulator", android.os.Build.HARDWARE.contains("ranchu"))
-        shell("pm grant ${app.packageName} android.permission.READ_MEDIA_IMAGES")
-        shell("pm grant ${app.packageName} android.permission.READ_MEDIA_VIDEO")
-        assumeTrue("Only where there are no photos yet", count() == 0)
-        shots.mkdirs()
-        val now = LocalDateTime.now()
-        val pictures = listOf("cabin", "dog", "cake", "peaks", "lake", "forest", "field", "city", "beach", "sea").filter { source(it) != null }
-        val days = listOf(0L, 0, 0, 5, 5, 6, 6, 6, 6, 5, 12, 14, 15, 18, 20, 22, 23, 24, 40, 41, 42, 43, 44, 70, 71, 72, 73, 120, 121, 122, 200, 201, 380, 381, 382)
-        days.forEachIndexed { i, back ->
-            val name = pictures[i % pictures.size]
-            photo(name, "${name}_$i.jpg", listOf("DCIM/Camera/", "DCIM/Camera/", "Pictures/Lakeshore/", "Pictures/Birthdays/")[i % 4], now.minusDays(back).minusMinutes(i * 7L))
-        }
-        photo("receipt", "Paint receipt.jpg", "Pictures/Screenshots/", now.minusDays(3))
-        repeat(3) { film("Candles_$it.mp4") }
-    }
-
-    /** Only the pictures this test made. Never a whole library. */
-    @After fun clean() { made.forEach { uri -> runCatching { app.contentResolver.delete(uri, null, null) } } }
-
-    private fun count(): Int = app.contentResolver.query(MediaStore.Files.getContentUri("external"), arrayOf("_id"), "media_type IN (1, 3)", null, null)!!.use { it.count }
-
-    /** The photos that Gallery itself saved from a video during this walk. */
-    private fun savedFrames(): List<Uri> = app.contentResolver.query(
-        MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf("_id"), "relative_path = ? AND owner_package_name = ?", arrayOf("Pictures/Gallery/", app.packageName), null,
-    )!!.use { row -> buildList { while (row.moveToNext()) add(android.content.ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, row.getLong(0))) } }.also { assertEquals(1, it.size) }
-
-    private fun source(name: String): Bitmap? {
-        val id = app.resources.getIdentifier("welcome_$name", "drawable", app.packageName)
-        return if (id != 0) BitmapFactory.decodeResource(app.resources, id)
-        else runCatching { tools.context.assets.open("$name.webp").use { BitmapFactory.decodeStream(it) } }.getOrNull()
-    }
-
-    private fun put(values: ContentValues, video: Boolean, write: (Uri) -> Unit) {
-        val home = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        values.put(MediaStore.MediaColumns.IS_PENDING, 1)
-        val uri = app.contentResolver.insert(home, values)!!
-        made += uri
-        write(uri)
-        values.clear(); values.put(MediaStore.MediaColumns.IS_PENDING, 0); app.contentResolver.update(uri, values, null, null)
-    }
-
-    private fun photo(picture: String, name: String, folder: String, taken: LocalDateTime) {
-        val file = File(app.cacheDir, "new.jpg")
-        file.outputStream().use { source(picture)!!.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-        ExifInterface(file).apply {
-            setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, taken.format(DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")))
-            setAttribute(ExifInterface.TAG_MODEL, "Test camera"); setAttribute(ExifInterface.TAG_F_NUMBER, "1.8"); setAttribute(ExifInterface.TAG_EXPOSURE_TIME, "0.004")
-            setLatLong(12.5, 34.5); saveAttributes()
-        }
-        put(ContentValues().apply { put("_display_name", name); put("mime_type", "image/jpeg"); put("relative_path", folder) }, false) { uri ->
-            app.contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
-        }
-    }
-
-    private fun film(name: String) = put(ContentValues().apply { put("_display_name", name); put("mime_type", "video/mp4"); put("relative_path", "DCIM/Camera/") }, true) { uri ->
-        app.contentResolver.openOutputStream(uri)!!.use { out -> tools.context.assets.open("candles.mp4").use { it.copyTo(out) } }
-    }
-
-    private fun shell(command: String): String = ParcelFileDescriptor.AutoCloseInputStream(tools.uiAutomation.executeShellCommand(command)).bufferedReader().use { it.readText() }
-    /** Android keeps a copy of the screen for tests, and that copy can be old. So every look starts fresh. */
-    private fun <T> look(what: () -> T?): T? {
-        repeat(40) { if (android.os.Build.VERSION.SDK_INT >= 34) tools.uiAutomation.clearCache(); what()?.let { return it }; Thread.sleep(200) }
-        return null
-    }
-    private fun find(what: BySelector): UiObject2 = look { device.findObject(what) } ?: run { shot("missing"); throw AssertionError("Not on the screen: $what") }
-    private fun tap(text: String) = find(By.text(text)).click()
-    private fun press(label: String) = find(By.desc(label)).click()
-    private fun shot(name: String) { device.waitForIdle(1500); Thread.sleep(700); device.takeScreenshot(File(shots, "$name.png")) }
-    private fun photos() = look { device.findObjects(By.descStartsWith("Photo, ")).takeIf { it.size > 2 } }!!
-    private fun open() = app.startActivity(app.packageManager.getLaunchIntentForPackage(app.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-
-    /** Answers Android's own question with yes. */
-    private fun allow() = find(By.text(Pattern.compile("(?i)allow|move to trash|yes"))).click()
+class WalkTest : Stage() {
+    override fun prepare() { allowAll(); library() }
 
     @Test fun walk() {
         // The finished app really can't go online.
@@ -186,7 +88,7 @@ class WalkTest {
         app.startActivity(Intent(app, PickActivity::class.java).setAction(Intent.ACTION_GET_CONTENT).setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         find(By.textStartsWith("Photos for")); photos()[0].click(); photos()[1].click()
         find(By.text("Add 2 items")); shot("31-picker"); press("Cancel")
-        File(shots, "finished").writeText("The walk reached its end")
+        finished("walk")
     }
 
     /** The view that other apps get has no place in it, while the photo itself keeps it. */
@@ -196,5 +98,6 @@ class WalkTest {
         assertNull(app.contentResolver.openInputStream(hidden!!)!!.use { ExifInterface(it).latLong })
         assertNotNull(app.contentResolver.openInputStream(made.first())!!.use { ExifInterface(it).latLong })
         assertTrue(Library.hidesPlace)
+        finished("sharedPhotosLoseTheirPlace")
     }
 }

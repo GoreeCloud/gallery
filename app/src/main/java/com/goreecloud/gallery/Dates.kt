@@ -10,6 +10,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.ConcurrentHashMap
 
 private val InPhoto = DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")
 private val InName = Regex("""(?<!\d)((?:19|20)\d{2})[-_.]?(\d{2})[-_.]?(\d{2})(?:[-_. T]{1,4}(\d{2})[-_.h]?(\d{2})[-_.m]?(\d{2}))?""")
@@ -37,37 +38,42 @@ fun nameDate(name: String, zone: ZoneId): Long? {
  */
 class DateFinder(private val context: Context) {
     private val file = File(context.filesDir, "dates.txt")
-    private var known: HashMap<String, Long>? = null
+    private val known: ConcurrentHashMap<String, Long> by lazy {
+        ConcurrentHashMap<String, Long>().also { map ->
+            runCatching { file.forEachLine { line -> val at = line.lastIndexOf(' '); if (at > 0) map[line.take(at)] = line.drop(at + 1).toLong() } }
+        }
+    }
 
     private fun key(item: Media) = "${item.id}-${item.changed}-${item.size}"
 
-    private fun remembered(): HashMap<String, Long> = known ?: HashMap<String, Long>().also { map ->
-        runCatching { file.forEachLine { line -> val at = line.lastIndexOf(' '); if (at > 0) map[line.take(at)] = line.drop(at + 1).toLong() } }
-        known = map
-    }
-
     /** Uses what is remembered, then the name. It opens no photo, so it is fast. */
-    @Synchronized
-    fun quick(item: Media, zone: ZoneId): Long =
-        remembered()[key(item)]?.takeIf { it != 0L } ?: nameDate(item.name, zone) ?: item.taken
+    fun quick(item: Media, zone: ZoneId): Long = known[key(item)]?.takeIf { it != 0L } ?: nameDate(item.name, zone) ?: item.taken
 
-    /** Opens the photos that were never looked at. Returns true when a date was found. */
-    @Synchronized
-    fun look(items: List<Media>, zone: ZoneId, go: () -> Boolean): Boolean {
-        val map = remembered()
-        var better = false
+    /**
+     * Opens the photos that were never looked at. It saves after every [STEP] photos and says so with [found] when a
+     * date was better than the one shown. Only one of these may run at a time.
+     */
+    fun look(items: List<Media>, zone: ZoneId, go: () -> Boolean, found: () -> Unit) {
         val fresh = StringBuilder()
+        var looked = 0
+        var better = false
+        fun keep() {
+            if (fresh.isEmpty()) return
+            runCatching { file.appendText(fresh.toString()) }
+            fresh.clear(); looked = 0
+            if (better) { better = false; found() }
+        }
         for (item in items) {
             if (!go()) break
             val key = key(item)
-            if (item.video || key in map) continue
+            if (item.video || known.containsKey(key)) continue
             val date = inside(item.uri, zone) ?: 0L
-            map[key] = date
+            known[key] = date
             fresh.append(key).append(' ').append(date).append('\n')
-            better = better || date != 0L
+            better = better || (date != 0L && date != item.taken)
+            if (++looked >= STEP) keep()
         }
-        if (fresh.isNotEmpty()) runCatching { file.appendText(fresh.toString()) }
-        return better
+        keep()
     }
 
     private fun inside(uri: Uri, zone: ZoneId): Long? = runCatching {
@@ -77,4 +83,6 @@ class DateFinder(private val context: Context) {
                 ?: photoDate(exif.getAttribute(ExifInterface.TAG_DATETIME_DIGITIZED), exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_DIGITIZED), zone)
         }
     }.getOrNull()
+
+    private companion object { const val STEP = 3000 }
 }

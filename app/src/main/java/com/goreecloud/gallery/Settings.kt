@@ -345,7 +345,9 @@ private val FIXES = listOf(
     "Gallery asks before every move" to "That question comes from Android and protects your files. Pick several photos first, and Android asks once for all of them.",
 )
 
-private val NEWS = listOf("0.1.0" to "The first version. Photos by date, Videos, Albums and Trash. Search by name, album and date. A photo viewer, a video player with single steps, favorites, choosing several, and choosing photos for other apps.")
+private val NEWS = listOf(
+    "0.1.1" to "Large libraries stay quick. Moving thousands of photos works in parts. A favorite stays a favorite in a new album. Very large text fits on every page.",
+    "0.1.0" to "The first version. Photos by date, Videos, Albums and Trash. Search by name, album and date. A photo viewer, a video player with single steps, favorites, choosing several, and choosing photos for other apps.")
 
 private val KNOWN = listOf(
     "This is a development version" to "Test it before you trust it with something important. It has not been tested on many phones.",

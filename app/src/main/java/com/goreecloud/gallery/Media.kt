@@ -24,6 +24,9 @@ data class Media(
 ) {
     /** Stays the same when Android gives the file a new number, for example after a new phone. */
     val mark: String get() = folder + name
+
+    /** A number for this item alone. Android counts photos and videos in one list, but the sign keeps them apart for sure. */
+    val key: Long get() = if (video) id.inv() else id
 }
 
 data class Album(val id: Long, val name: String, val cover: Media, val count: Int)

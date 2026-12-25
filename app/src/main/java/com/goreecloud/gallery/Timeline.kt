@@ -10,17 +10,33 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
-data class Section(val key: String, val title: String, val detail: String, val items: List<Media>)
+/**
+ * Sections and rows are compared by identity, not by content. The screen compares them often, and comparing the content
+ * of a large library takes seconds.
+ */
+class Section(val key: String, val title: String, val detail: String, val items: List<Media>)
 
 /** Where one picture sits inside a group of rows. */
-data class Tile(val media: Media, val column: Int, val row: Int, val wide: Int = 1, val tall: Int = 1)
+class Tile(val media: Media, val column: Int, val row: Int, val wide: Int = 1, val tall: Int = 1)
 
 /** Something that takes the full width of the list. */
 sealed interface Block {
     val section: Section
-    data class Head(override val section: Section) : Block
-    data class Tiles(override val section: Section, val tiles: List<Tile>, val rows: Int, val first: Boolean) : Block
+    class Head(override val section: Section) : Block
+    class Tiles(override val section: Section, val tiles: List<Tile>, val rows: Int, val first: Boolean) : Block
 }
+
+/** Items with their dates and rows. Rows are worked out once for each width and then kept. */
+class Shelf(val items: List<Media>, val sections: List<Section>) {
+    private val made = HashMap<Pair<Int, Boolean>, List<Block>>()
+
+    @Synchronized
+    fun blocks(columns: Int, plain: Boolean): List<Block> = made.getOrPut(columns to plain) { blocksOf(sections, columns, plain) }
+
+    companion object { val Empty = Shelf(emptyList(), emptyList()) }
+}
+
+fun shelfOf(items: List<Media>, today: LocalDate, zone: ZoneId): Shelf = Shelf(items, sectionsOf(items, today, zone))
 
 fun dayOf(milliseconds: Long, zone: ZoneId): LocalDate = Instant.ofEpochMilli(milliseconds).atZone(zone).toLocalDate()
 

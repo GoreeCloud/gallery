@@ -58,6 +58,7 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -180,7 +181,7 @@ private fun Details(item: Media, zone: ZoneId, today: LocalDate, onClose: () -> 
         Modifier.widthIn(max = 640.dp).fillMaxWidth().shadow(16.dp, RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)).background(Paint.sheet)
             .pointerInput(Unit) { detectTapGestures { } }.navigationBarsPadding(),
     ) {
-        Box(Modifier.fillMaxWidth().clickable(onClickLabel = "Hide details", onClick = onClose).padding(top = 12.dp, bottom = 14.dp), Alignment.Center) {
+        Box(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClose).semantics { contentDescription = "Hide the details" }.padding(top = 12.dp, bottom = 14.dp), Alignment.Center) {
             Box(Modifier.size(40.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(Paint.soft))
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 108.dp), Arrangement.spacedBy(14.dp)) {
@@ -199,7 +200,8 @@ private fun Details(item: Media, zone: ZoneId, today: LocalDate, onClose: () -> 
 @Composable
 private fun Fact(name: String, value: String) {
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { }) {
-        Text(name, Modifier.width(96.dp), Paint.soft, fontSize = 16.sp, lineHeight = 22.sp)
+        // Wide enough for the longest word, also with very large letters.
+        Text(name, Modifier.width(96.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.4f)), Paint.soft, fontSize = 16.sp, lineHeight = 22.sp)
         Text(value, Modifier.weight(1f), Paint.text, fontSize = 16.sp, lineHeight = 22.sp)
     }
 }
