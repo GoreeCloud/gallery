@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.goreecloud.gallery
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.util.Locale
+
+class RulesTest {
+    private val zone = ZoneId.of("America/Chicago")
+    private val today = LocalDate.of(2026, 12, 25) // A Friday.
+    private var next = 1L
+
+    private fun at(day: String, time: String = "12:00", name: String = "a.jpg", album: String = "Camera", video: Boolean = false): Media {
+        val taken = LocalDateTime.parse("${day}T$time").atZone(zone).toInstant().toEpochMilli()
+        return Media(next++, video, name, "DCIM/$album/", album.hashCode().toLong(), album, taken, 0, 1000)
+    }
+
+    private fun titles(vararg days: String, now: LocalDate = today) =
+        sectionsOf(days.map { at(it) }, now, zone, Locale.US).map { it.title + " / " + it.detail }
+
+    @Test fun datesReadLikeSpeech() {
+        assertEquals(
+            listOf(
+                "Today / Friday, December 25", "Yesterday / Thursday, December 24", "Earlier this week / December 21 to 22",
+                "Last weekend / December 19 to 20", "Earlier this month / December 1 to 18", "November / 1 item", "December 2025 / 2 items",
+            ),
+            titles("2026-12-25", "2026-12-24", "2026-12-22", "2026-12-21", "2026-12-20", "2026-12-19", "2026-12-18", "2026-12-01", "2026-11-30", "2025-12-25", "2025-12-02"),
+        )
+    }
+
+    @Test fun datesAroundMondayAndNewYear() {
+        assertEquals(listOf("Today / Monday, December 21", "Yesterday / Sunday, December 20", "Last weekend / Saturday, December 19"), titles("2026-12-21", "2026-12-20", "2026-12-19", now = LocalDate.of(2026, 12, 21)))
+        assertEquals(listOf("Last weekend / Saturday, January 1", "December 2027 / 1 item"), titles("2028-01-01", "2027-12-31", now = LocalDate.of(2028, 1, 4)))
+        assertEquals("Dated in the future", sectionsOf(listOf(at("2031-01-01")), today, zone, Locale.US).single().title)
+    }
+
+    @Test fun aLateEveningStaysOnItsOwnDay() {
+        assertEquals(listOf("Today / Friday, December 25", "Yesterday / Thursday, December 24"), sectionsOf(listOf(at("2026-12-25", "00:01"), at("2026-12-24", "23:59")), today, zone, Locale.US).map { it.title + " / " + it.detail })
+    }
+
+    /** Every picture shows exactly once, in order, and no two overlap. */
+    @Test fun tilesFillTheirRows() {
+        for (columns in 3..7) for (plain in listOf(true, false)) for (count in 1..60) {
+            val items = (0 until count).map { at("2026-12-25") }
+            val blocks = blocksOf(listOf(Section("k", "Title", "", items)), columns, plain).drop(1).map { it as Block.Tiles }
+            assertEquals(items, blocks.flatMap { b -> b.tiles.map { it.media } })
+            blocks.forEachIndexed { i, block ->
+                val used = HashSet<Pair<Int, Int>>()
+                block.tiles.forEach { t -> for (x in t.column until t.column + t.wide) for (y in t.row until t.row + t.tall) { assertTrue(x < columns && y < block.rows); assertTrue(used.add(x to y)) } }
+                if (i < blocks.lastIndex) assertEquals("columns $columns count $count", columns * block.rows, used.size)
+                assertEquals(i == 0, block.first)
+            }
+        }
+    }
+
+    @Test fun aSectionWithoutATitleHasNoHeading() {
+        assertTrue(blocksOf(listOf(Section("trash", "", "", listOf(at("2026-12-25")))), plain = true).single() is Block.Tiles)
+    }
+
+    @Test fun searchNeedsEveryWord() {
+        val birthday = at("2026-12-25", name = "IMG_1.jpg", album = "Birthdays")
+        val receipt = at("2026-06-03", name = "Paint receipt.jpg", album = "Receipts")
+        val film = at("2025-06-04", name = "VID_2.mp4", video = true)
+        val all = listOf(birthday, receipt, film)
+        fun hits(text: String) = search(text, all, setOf(receipt.mark), today, zone, Locale.US)
+        assertEquals(listOf(birthday), hits("birth"))
+        assertEquals(listOf(receipt, film), hits("June"))
+        assertEquals(listOf(receipt), hits("june 2026"))
+        assertEquals(listOf(receipt), hits("wednesday, 3"))
+        assertEquals(listOf(film), hits("videos 2025"))
+        assertEquals(listOf(receipt), hits("FAVORITES"))
+        assertEquals(listOf(birthday), hits("today"))
+        assertEquals(emptyList<Media>(), hits("paint december"))
+        assertEquals(emptyList<Media>(), hits("   "))
+    }
+
+    @Test fun settingsSurviveAFile() {
+        val before = Choices(look = Look.Dark, videosInPhotos = true, hiddenAlbums = setOf("DCIM/Screenshots/"), favorites = setOf("DCIM/Camera/a \"b\".jpg"), soundOn = false)
+        val after = Choices(setupDone = true, favorites = setOf("x")).withFile(before.toFile())
+        assertEquals(before.copy(setupDone = true, favorites = before.favorites + "x"), after)
+        for (bad in listOf("", "{}", "[]", "{\"app\":\"other\",\"format\":1}", "{\"app\":\"${Choices.FILE_KIND}\",\"format\":2}")) assertThrows(Exception::class.java) { Choices().withFile(bad) }
+    }
+
+    @Test fun numbersReadWell() {
+        assertEquals("0:42", lengthText(42_300)); assertEquals("1:02:05", lengthText(3_725_000))
+        assertEquals("5.2 MB", sizeText(5_200_000)); assertEquals("1 KB", sizeText(5)); assertEquals("2.5 GB", sizeText(2_500_000_000))
+        assertEquals("1 item", countText(1, "item")); assertEquals("3,412 items", countText(3412, "item"))
+        assertEquals(0, daysLeft(5, 10)); assertEquals(1, daysLeft(1000, 0)); assertEquals(30, daysLeft(30L * 86_400_000, 0))
+    }
+
+    @Test fun datesComeFromThePhotoAndThenTheName() {
+        fun read(at: Long?) = at?.let { java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalDateTime().toString() }
+        assertEquals("2019-07-04T21:15", read(photoDate("2019:07:04 21:15:00", null, zone)))
+        assertEquals("2019-07-04T14:15", read(photoDate("2019:07:04 21:15:00", "+02:00", zone)))
+        for (bad in listOf(null, "", "0000:00:00 00:00:00", "2019-07-04 21:15:00", "1980:01:01 00:00:00", "2019:13:04 21:15:00")) assertNull(photoDate(bad, null, zone))
+        assertEquals("2023-05-12T14:15:03", read(nameDate("IMG_20230512_141503.jpg", zone)))
+        assertEquals("2023-05-12T14:15:03", read(nameDate("PXL_20230512_141503123.jpg", zone)))
+        assertEquals("2021-02-03T12:00", read(nameDate("IMG-20210203-WA0007.jpg", zone)))
+        assertEquals("2020-01-02T09:08:07", read(nameDate("Screenshot_2020-01-02-09-08-07.png", zone)))
+        for (bad in listOf("a.jpg", "1234567890123.jpg", "20239999_1.jpg", "file_120230512.jpg")) assertNull(bad, nameDate(bad, zone))
+    }
+
+    @Test fun albumNames() {
+        assertEquals("Lake 2026", albumName("  Lake 2026 "))
+        for (bad in listOf("", " ", "..", "a/b", "../x", "a\u0000", "x".repeat(61))) assertNull(albumName(bad))
+        assertTrue(canHold("DCIM/Camera/")); assertFalse(canHold("Download/"))
+    }
+
+    @Test fun otherAppsGetTheKindTheyAskFor() {
+        assertEquals(Want(true, false, false), wantOf(listOf("image/*"), false))
+        assertEquals(Want(false, true, true), wantOf(listOf("video/mp4"), true))
+        assertEquals(Want(true, true, false), wantOf(listOf("*/*"), false))
+        assertEquals(Want(true, false, false), wantOf(listOf("content://media/external/images/media"), false))
+        assertEquals(Want(false, true, false), wantOf(listOf("vnd.android.cursor.dir/video"), false))
+    }
+
+    @Test fun aReportHoldsOnlyWhatIsShown() {
+        assertFalse(reportText("a", "b", "c", null).contains("App and phone"))
+        assertTrue(reportText("a", "b", "c", "Gallery 1").endsWith("Gallery 1"))
+    }
+}

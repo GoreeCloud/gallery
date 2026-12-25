@@ -1,13 +1,26 @@
 # Security and privacy
 
-> Planned. Nothing here is implemented or tested yet.
+> In development. The part about internet access and permissions is built and checked. The private album, Clean Share and moves to other storage are planned.
 
 ## No internet access
 - Neither the app nor its Private Search add-on contains the Android internet permission.
-- An automatic check reads the finished APK and fails the build if the permission is there, also when a library added it.
+- An automatic check reads the finished APK and fails the build if the permission is there, also when a library added it. Tests prove that it refuses.
+- Media3, the video library, asks to see the network state. Gallery removes that permission too.
+- No network part of Coil or Media3 is in the app, and the player accepts only files that Android hands over.
 - The AI section in Settings has no server address or key. It says that Gallery's own features run on the phone.
 - Gallery cannot check for updates. They arrive through GoreeCloud App Store or an APK that the person installs.
 - Help, FAQ and the changelog are inside the app. Feedback opens another app or saves a report file.
+
+## Permissions
+Gallery asks for photos and videos, and works when only some or none are allowed. It asks for nothing else. It does not ask for the places inside photos, for all files, or for notifications.
+
+## What other apps can do
+| Door | What it allows |
+| --- | --- |
+| Open a photo or video with Gallery | Gallery shows that one file and nothing else |
+| Ask Gallery for photos | The other app gets only what the person picks, to look at. On Android 12 and later the place is left out |
+
+Everything that changes a photo that another app made goes through Android's own question.
 
 ## Rules
 1. An original is removed only after its copy was checked, or after it is in Trash.
@@ -34,7 +47,7 @@ Use [private vulnerability reporting](https://github.com/GoreeCloud/gallery/secu
 
 | Document control | Value |
 | --- | --- |
-| Status | Planning |
-| Internal document revision | rev.1 |
+| Status | In development |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T16:01:33+00:00 |
+| Last edited | 2026-12-25T20:32:16+00:00 |

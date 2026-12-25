@@ -6,9 +6,20 @@ A native Android gallery for viewing, finding, organizing and safely sharing the
 
 It is free and open source, and it needs no account. There are no ads, trackers or paid features.
 
-> **Planning.** This repository holds documents only. There is no application code, build or release yet.
+> **In development.** The first version can be built and is tested on emulators with made-up pictures. There is no release yet. [What works](docs/IMPLEMENTED%20FEATURES.md) and what does not is listed honestly.
+
+## What works now
+
+- Photos, Videos, Albums and Trash, with a search bar that stays at the top
+- A date handle that jumps to any month
+- A photo viewer with zoom and details, and a video player with single steps
+- Choosing several photos, favorites, and moving to an album or to Trash
+- Choosing photos for other apps
+- Setup in three steps, three short tips, light and dark
 
 ## What will set it apart
+
+Planned, not built yet.
 
 | | |
 | --- | --- |
@@ -26,7 +37,7 @@ It is free and open source, and it needs no account. There are no ads, trackers 
 | App | Kotlin and Jetpack Compose with [GoreeCloud UI](https://github.com/GoreeCloud/gc-ui) |
 | Moves | One tested engine, shared with [GoreeCloud Files](https://github.com/GoreeCloud/files) |
 | Recognition | Open models that run on the phone, in a separate add-on |
-| Platform | Android 11 and later. Planned and untested |
+| Platform | Android 11 and later |
 
 ## Find your way around
 
@@ -40,15 +51,22 @@ It is free and open source, and it needs no account. There are no ads, trackers 
 
 ## Setup
 
-There is nothing to install or build yet. To check the documents, run `python3 scripts/check_docs.py`.
+You need JDK 21, Gradle 9.7.1 and the Android SDK with platform 37.1 and build tools 36.0.0.
+
+```sh
+gradle :app:testDebugUnitTest :app:assembleDebug
+python3 ci/check_apk.py "$ANDROID_HOME/build-tools/36.0.0/aapt2" app/build/outputs/apk/debug/app-debug.apk
+```
+
+`ci/walk.sh` uses the app on an emulator and keeps a picture of every screen. It refuses to run on a real phone.
 
 ## License
 
-[Apache-2.0](LICENSE). No outside code is included yet. The name and icon are not covered by the code license.
+[Apache-2.0](LICENSE). The app lists the open-source parts inside it. The name and icon are not covered by the code license.
 
 | Document control | Value |
 | --- | --- |
-| Status | Planning |
-| Internal document revision | rev.1 |
+| Status | In development |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T16:01:33+00:00 |
+| Last edited | 2026-12-25T20:32:16+00:00 |
