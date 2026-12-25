@@ -176,7 +176,11 @@ abstract class Stage {
     protected fun answer(words: String, sign: String = words) {
         val button = By.text(Pattern.compile("(?i)$words")); val question = By.text(Pattern.compile("(?i)$sign"))
         find(button)
-        val done = look { Thread.sleep(500); val open = device.hasObject(question); if (open) runCatching { device.findObject(button)?.click() }; true.takeIf { !open } }
+        // A second tap comes late, because it could land on what opens after the question.
+        val done = look(6) {
+            Thread.sleep(700); runCatching { device.findObject(button)?.click() }
+            look(20) { true.takeIf { !device.hasObject(question) } }
+        }
         if (done == null) { shot("missing"); throw AssertionError("Android's question stayed: $words") }
     }
 

@@ -10,6 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
+import java.util.regex.Pattern
 
 /** More photos in Trash than Android takes in one question. */
 @RunWith(AndroidJUnit4::class)
@@ -29,18 +30,21 @@ class LargeJobTest : Stage() {
         assertEquals(0, count())
     }
 
+    /** Two questions follow each other here and look the same, so each gets exactly one tap. */
+    private fun once(words: String) { val button = By.text(Pattern.compile("(?i)$words")); find(button); Thread.sleep(2000); find(button).click(); Thread.sleep(1000) }
+
     @Test fun restoringMoreThanOneQuestionHolds() {
         open(); tap("Choose only some photos"); tap("Continue"); find(By.text("Show me three short tips")).click(); tap("Open my photos")
-        tap("Trash"); tap("Restore all"); allow()
+        tap("Trash"); tap("Restore all"); once("allow")
         // The first part is back. Android now asks about the rest.
-        look { true.takeIf { count() == Library.ONE_QUESTION } }; assertEquals(Library.ONE_QUESTION, count())
-        allow(); find(By.text("Restored %,d items".format(many))); assertEquals(many, count())
+        look(400) { true.takeIf { count() == Library.ONE_QUESTION } }; assertEquals(Library.ONE_QUESTION, count())
+        once("allow"); look(400) { true.takeIf { count() == many } }; find(By.text("Restored %,d items".format(many))); assertEquals(many, count())
 
         // A no in the middle stops there, and Gallery says how far it came.
         made.forEach { app.contentResolver.update(it, ContentValues().apply { put(MediaStore.MediaColumns.IS_TRASHED, 1) }, null, null) }
-        find(By.text("Restore all")); tap("Restore all"); allow()
-        look { true.takeIf { count() == Library.ONE_QUESTION } }
-        answer("deny|don.t allow|cancel")
+        find(By.text("Restore all")); tap("Restore all"); once("allow")
+        look(400) { true.takeIf { count() == Library.ONE_QUESTION } }
+        once("deny|don.t allow|cancel")
         find(By.text("Restored %,d of %,d items. The others are where they were".format(Library.ONE_QUESTION, many)))
         finished("restoringMoreThanOneQuestionHolds")
     }
