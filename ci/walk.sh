@@ -25,7 +25,11 @@ for test in "${tests[@]}"; do
   "${adb[@]}" shell am instrument -w -e class "com.goreecloud.gallery.$test" com.goreecloud.gallery.test/androidx.test.runner.AndroidJUnitRunner | tee walk.txt
   "${adb[@]}" pull -q /sdcard/Android/data/com.goreecloud.gallery/files/shots/. screens >/dev/null 2>&1 || true
   # A skipped test also counts as OK for Android, so each test has to say that it reached its end.
-  if grep -q '^OK (' walk.txt && [ -f "screens/finished-${test#*#}" ]; then echo "PASSED  $test"; else echo "FAILED  $test"; bad=1; fi
+  if grep -q '^OK (' walk.txt && [ -f "screens/finished-${test#*#}" ]; then echo "PASSED  $test"; else
+    echo "FAILED  $test"; bad=1
+    # The test phone holds only made-up photos, so its log can be kept.
+    "${adb[@]}" logcat -d -t 6000 > "screens/log-${test#*#}.txt" 2>/dev/null || true
+  fi
 done
 rm -f screens/finished-*
 exit $bad
