@@ -89,7 +89,7 @@ class AlbumTest : Stage() {
 
         // A new name. Everything chosen for the album goes along.
         hold("Lakeshore"); tap("Rename"); find(By.text("Rename album")); find(By.clazz("android.widget.EditText")).text = "Birthdays"; find(By.text("There is already an album with this name.")); shot("i05-taken")
-        find(By.clazz("android.widget.EditText")).text = "Summer at the lake"; shot("i06-rename"); device.waitForIdle(); find(By.text("Rename").clickable(true)).click(); allow(); find(By.text("Renamed to Summer at the lake"))
+        find(By.clazz("android.widget.EditText")).text = "Summer at the lake"; shot("i06-rename"); device.waitForIdle(); tap("Rename"); allow(); find(By.text("Renamed to Summer at the lake"))
         val renamed = inAlbum("Summer at the lake"); assertEquals(lake.size, renamed.size); assertEquals(0, inAlbum("Lakeshore").size)
         val folder = "Pictures/Summer at the lake/"
         waitFor("Hearts, pin and cover went along") { gallery.choices.now.run { favorites.size == 2 && favorites.all { it.startsWith(folder) } && pinned == setOf(folder) && covers.keys == setOf(folder) && covers.values.all { it.startsWith(folder) } } }
