@@ -198,15 +198,22 @@ fun AlbumMenu(hold: AlbumHold, archived: Boolean, close: () -> Unit, act: (Strin
         val width = minOf((if (large) 338.dp else if (lock != null) 288.dp else 246.dp).roundToPx(), limits.maxWidth - 2 * side)
         val want = parts[1].maxIntrinsicHeight(width)
         var plateTop = hold.bounds.top.roundToInt() - edge
+        val left = hold.bounds.left.roundToInt() - edge
+        // On a phone on its side there is more room beside the album than below it.
+        val beside = if (left + plate.width + gap + width <= limits.maxWidth - side) left + plate.width + gap else (left - gap - width).takeIf { it >= side }
         val below = plateTop + plate.height + gap
         val menuTop: Int
         when {
             below + want <= bottom -> menuTop = below
             plateTop - gap - want >= top -> menuTop = plateTop - gap - want
+            beside != null && bottom - top < plate.height + gap + want -> {
+                plateTop = plateTop.coerceIn(top, maxOf(top, bottom - plate.height)); menuTop = (bottom - want).coerceIn(top, maxOf(top, plateTop))
+                val menu = parts[1].measure(Constraints(minWidth = width, maxWidth = width, maxHeight = bottom - menuTop))
+                return@Layout layout(limits.maxWidth, limits.maxHeight) { plate.place(left, plateTop); menu.place(beside, menuTop) }
+            }
             else -> { plateTop = (bottom - want - gap - plate.height).coerceAtLeast(top); menuTop = plateTop + plate.height + gap }
         }
         val menu = parts[1].measure(Constraints(minWidth = width, maxWidth = width, maxHeight = (bottom - menuTop).coerceAtLeast(120.dp.roundToPx())))
-        val left = hold.bounds.left.roundToInt() - edge
         val menuLeft = (if (hold.bounds.center.x < limits.maxWidth / 2f) left + edge else left + plate.width - menu.width).coerceIn(side, limits.maxWidth - side - menu.width)
         layout(limits.maxWidth, limits.maxHeight) { plate.place(left, plateTop); menu.place(menuLeft, menuTop) }
     }

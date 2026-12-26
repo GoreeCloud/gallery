@@ -5,7 +5,6 @@ import android.graphics.Point
 import android.graphics.Rect
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
-import androidx.test.uiautomator.UiObject2
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -25,13 +24,14 @@ class AlbumTest : Stage() {
     @After fun back() { if (ready) { shell("cmd uimode night no"); shell("settings put system font_scale 1.0") } }
 
     private fun toAlbums() { open(); tap("Albums"); find(By.text("Lakeshore")) }
-    private fun hold(name: String) { find(By.text(name)).longClick(); find(By.text("Details")) }
-    private fun close() { device.pressBack(); gone("Details") }
+    /** "Share" is at the top of every menu, so it is in sight even when the rest has to scroll. */
+    private fun hold(name: String) { find(By.text(name)).longClick(); find(By.text("Share")) }
+    private fun close() { device.pressBack(); gone("Share") }
     private fun inAlbum(name: String) = runBlocking { gallery.library.read() }.filter { it.album == name }
     /** The names of the albums from left to right and top to bottom. */
-    private fun order(): List<String> = ALBUMS.mapNotNull { name -> device.findObject(By.text(name))?.let { name to it.visibleBounds } }
+    private fun order(): List<String> = ALBUMS.mapNotNull { name -> runCatching { device.findObject(By.text(name))?.let { name to it.visibleBounds } }.getOrNull() }
         .sortedWith(compareBy<Pair<String, Rect>> { it.second.top / 60 }.thenBy { it.second.left }).map { it.first }
-    private fun waitFor(what: String, check: () -> Boolean) = assertNotNull("$what. The order is ${order()}", look(60) { true.takeIf { check() } })
+    private fun waitFor(what: String, check: () -> Boolean) = assertNotNull("$what. The order is ${order()}", look(60) { true.takeIf { runCatching(check).getOrDefault(false) } })
 
     @Test fun menuInEveryLook() {
         toAlbums(); hold("Lakeshore"); shot("g01-menu")
@@ -42,9 +42,9 @@ class AlbumTest : Stage() {
         shell("settings put system font_scale 2.0"); Thread.sleep(1500); find(By.text("Lakeshore")); hold("Lakeshore"); shot("g04-large"); reach("Delete album"); shot("g05-large-end"); close()
         shell("settings put system font_scale 1.0"); Thread.sleep(1500)
         // On its side there is little room above and below.
-        device.setOrientationLeft(); Thread.sleep(1500); hold("Lakeshore"); shot("g06-wide"); close(); device.setOrientationNatural(); Thread.sleep(1000)
+        device.setOrientationLeft(); Thread.sleep(1500); hold("Lakeshore"); shot("g06-wide"); reach("Delete album"); shot("g07-wide-end"); close(); device.setOrientationNatural(); Thread.sleep(1000)
         // A tap beside the menu only closes it.
-        hold("Lakeshore"); device.click(device.displayWidth / 2, 60); gone("Details"); find(By.text("Birthdays"))
+        hold("Lakeshore"); device.click(device.displayWidth / 2, 60); gone("Share"); find(By.text("Birthdays"))
         finished("menuInEveryLook")
     }
 
@@ -88,8 +88,8 @@ class AlbumTest : Stage() {
         tap("Albums"); reach("Archived").click(); find(By.text("Lakeshore")).longClick(); tap("Bring back"); find(By.text("Lakeshore is back in Albums")); find(By.text("Birthdays"))
 
         // A new name. Everything chosen for the album goes along.
-        hold("Lakeshore"); tap("Rename"); find(By.text("Rename album")); find(By.desc("Album name")).text = "Birthdays"; find(By.text("There is already an album with this name.")); shot("i05-taken")
-        find(By.desc("Album name")).text = "Summer at the lake"; shot("i06-rename"); device.waitForIdle(); find(By.text("Rename").clickable(true)).click(); allow(); find(By.text("Renamed to Summer at the lake"))
+        hold("Lakeshore"); tap("Rename"); find(By.text("Rename album")); find(By.clazz("android.widget.EditText")).text = "Birthdays"; find(By.text("There is already an album with this name.")); shot("i05-taken")
+        find(By.clazz("android.widget.EditText")).text = "Summer at the lake"; shot("i06-rename"); device.waitForIdle(); find(By.text("Rename").clickable(true)).click(); allow(); find(By.text("Renamed to Summer at the lake"))
         val renamed = inAlbum("Summer at the lake"); assertEquals(lake.size, renamed.size); assertEquals(0, inAlbum("Lakeshore").size)
         val folder = "Pictures/Summer at the lake/"
         waitFor("Hearts, pin and cover went along") { gallery.choices.now.run { favorites.size == 2 && favorites.all { it.startsWith(folder) } && pinned == setOf(folder) && covers.keys == setOf(folder) && covers.values.all { it.startsWith(folder) } } }
@@ -118,6 +118,5 @@ class AlbumTest : Stage() {
     }
     private var pictured = false
 
-    @Suppress("unused") private fun UiObject2.seen() = !visibleBounds.isEmpty
     private companion object { val ALBUMS = listOf("Favorites", "Camera", "Lakeshore", "Birthdays", "Screenshots") }
 }
