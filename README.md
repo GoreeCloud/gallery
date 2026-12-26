@@ -58,7 +58,7 @@ gradle :app:testDebugUnitTest :app:assembleDebug
 python3 ci/check_apk.py "$ANDROID_HOME/build-tools/36.0.0/aapt2" app/build/outputs/apk/debug/app-debug.apk
 ```
 
-`ci/walk.sh` uses the app on an emulator and keeps a picture of every screen. It refuses to run on a real phone.
+`ci/walk.sh` uses the app on an emulator, with all photos, some photos, none, and very large text. It keeps a picture of every screen. `ci/large_library.sh 50000` fills an emulator with made-up photos. Both refuse to run on a real phone.
 
 ## License
 
@@ -67,6 +67,6 @@ python3 ci/check_apk.py "$ANDROID_HOME/build-tools/36.0.0/aapt2" app/build/outpu
 | Document control | Value |
 | --- | --- |
 | Status | In development |
-| Internal document revision | rev.2 |
+| Internal document revision | rev.3 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T20:32:16+00:00 |
+| Last edited | 2026-12-25T22:48:06+00:00 |

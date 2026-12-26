@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -85,12 +86,12 @@ fun spoken(item: Media, zone: ZoneId): String =
 /** What a grid of pictures can do. Without [onHold], holding a picture does nothing. */
 class GridDeeds(
     val open: (Media) -> Unit,
-    val picked: List<Media> = emptyList(),
+    val picked: Set<Long> = emptySet(),
     val onHold: ((Media) -> Unit)? = null,
     val onPick: (Media) -> Unit = {},
     val choosing: Boolean = picked.isNotEmpty(),
-    /** Shows 1, 2, 3 instead of a check mark. */
-    val numbered: Boolean = false,
+    /** Gives the number of a picked item, to show 1, 2, 3 instead of a check mark. */
+    val number: ((Media) -> Int)? = null,
     val onPickAll: ((List<Media>) -> Unit)? = null,
     val badge: @Composable (BoxScope.(Media) -> Unit)? = null,
 )
@@ -98,13 +99,13 @@ class GridDeeds(
 /** The timeline: dates, pictures of different sizes, and a handle that jumps to any month. */
 @Composable
 fun MediaGrid(
-    sections: List<Section>, zone: ZoneId, deeds: GridDeeds, padding: PaddingValues,
+    shelf: Shelf, zone: ZoneId, deeds: GridDeeds, padding: PaddingValues,
     modifier: Modifier = Modifier, plain: Boolean = false, handle: Boolean = true,
     state: LazyListState = rememberLazyListState(), head: LazyListScope.() -> Unit = {}, heads: Int = 0,
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         val columns = maxOf(3, (maxWidth / 150.dp).toInt())
-        val blocks = remember(sections, columns, plain) { blocksOf(sections, columns, plain) }
+        val blocks = remember(shelf, columns, plain) { shelf.blocks(columns, plain) }
         val density = LocalDensity.current
         val scope = rememberCoroutineScope()
         val feel = LocalHapticFeedback.current
@@ -137,7 +138,7 @@ fun MediaGrid(
                 onDragStart = { spot ->
                     under(spot)?.let { item ->
                         held = true
-                        add = now.picked.none { it.same(item) }
+                        add = item.key !in now.picked
                         touched = setOf(item.id)
                         feel.performHapticFeedback(HapticFeedbackType.LongPress)
                         if (now.choosing) now.onPick(item) else now.onHold?.invoke(item)
@@ -151,7 +152,7 @@ fun MediaGrid(
                         under(change.position)?.let { item ->
                             if (item.id !in touched) {
                                 touched = touched + item.id
-                                if (now.picked.none { it.same(item) } == add) now.onPick(item)
+                                if ((item.key !in now.picked) == add) now.onPick(item)
                             }
                         }
                     }
@@ -195,14 +196,15 @@ private fun monthOf(block: Block, zone: ZoneId): String {
 
 @Composable
 private fun SectionHead(section: Section, deeds: GridDeeds) {
-    Row(
+    // With very large letters, the date moves below the heading.
+    FlowRow(
         Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 10.dp),
-        Arrangement.SpaceBetween, Alignment.CenterVertically,
+        Arrangement.SpaceBetween, Arrangement.Center, Alignment.CenterVertically,
     ) {
-        Text(section.title, Modifier.semantics { heading() }, Paint.text, fontSize = 18.sp, fontWeight = Strong)
+        Text(section.title, Modifier.padding(end = 12.dp).semantics { heading() }, Paint.text, fontSize = 18.sp, fontWeight = Strong)
         val all = deeds.onPickAll
         if (deeds.choosing && all != null) Text(
-            if (section.items.all { item -> deeds.picked.any { it.same(item) } }) "Select none" else "Select all",
+            if (deeds.picked.size >= section.items.size && section.items.all { it.key in deeds.picked }) "Select none" else "Select all",
             Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { all(section.items) }.padding(horizontal = 6.dp, vertical = 4.dp),
             Paint.brand, fontSize = 15.sp, fontWeight = Strong,
         ) else Text(section.detail, color = Paint.soft, fontSize = 14.sp)
@@ -232,8 +234,7 @@ private fun TileRows(block: Block.Tiles, columns: Int, spots: Spots?, tile: @Com
 @Composable
 private fun Picture(tile: Tile, block: Block.Tiles, columns: Int, zone: ZoneId, deeds: GridDeeds, onClick: () -> Unit) {
     val item = tile.media
-    val order = deeds.picked.indexOfFirst { it.same(item) }
-    val on = order >= 0
+    val on = item.key in deeds.picked
     val start = block.first && tile.column == 0 && tile.row == 0
     val end = block.first && tile.column + tile.wide == columns && tile.row == 0
     val shape = RoundedCornerShape(topStart = if (start) 26.dp else 12.dp, topEnd = if (end) 26.dp else 12.dp, bottomEnd = 12.dp, bottomStart = 12.dp)
@@ -251,7 +252,7 @@ private fun Picture(tile: Tile, block: Block.Tiles, columns: Int, zone: ZoneId, 
         )
         if (item.video && deeds.badge == null) Note(lengthText(item.length), Modifier.align(Alignment.BottomStart), Glyphs.Play)
         deeds.badge?.invoke(this, item)
-        if (deeds.choosing) Mark(on, if (deeds.numbered && on) "${order + 1}" else null, Modifier.align(Alignment.TopEnd))
+        if (deeds.choosing) Mark(on, if (on) deeds.number?.invoke(item)?.toString() else null, Modifier.align(Alignment.TopEnd))
     }
 }
 

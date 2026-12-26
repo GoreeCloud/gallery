@@ -84,17 +84,18 @@ class PickActivity : ComponentActivity() {
         val tabs = Tabs.filter { (name, _) -> name == "Albums" || (name == "Photos" && want.photos) || (name == "Videos" && want.videos) }
         fun fits(m: Media) = if (m.video) want.videos else want.photos
         BackHandler(searching || album != null) { if (searching) { searching = false; vm.query = "" } else album = null }
-        val items = remember(vm.all, vm.found, tab, album, searching, vm.query) {
+        val page = when { searching -> "search"; album != null -> "album:$album"; else -> tab }
+        val shelf = rememberShelf(vm, "pick:$page", vm.all, if (searching) vm.found else null) {
             when {
                 searching -> vm.found.filter(::fits)
                 album != null -> vm.all.filter { it.albumId == album && fits(it) }
-                tab == "Videos" -> vm.videos
+                tab == "Videos" -> vm.all.filter { it.video }
                 else -> vm.all.filter { !it.video }
             }
         }
         if (searching) LaunchedEffect(vm.query) { kotlinx.coroutines.delay(120); vm.find(vm.query) }
         val deeds = GridDeeds(
-            open = { give(listOf(it)) }, picked = vm.picked, choosing = want.many, numbered = true,
+            open = { give(listOf(it)) }, picked = vm.pickedKeys, choosing = want.many, number = { m -> vm.picked.indexOfFirst { it.same(m) } + 1 },
             onPick = { vm.pick(it) }, onHold = if (want.many) ({ m -> vm.pick(m) }) else null,
         )
         Box(Modifier.fillMaxSize().background(Paint.canvas)) {
@@ -108,8 +109,8 @@ class PickActivity : ComponentActivity() {
                     val albums = albumsOf(vm.all.filter(::fits))
                     items(albums.size) { i -> val a = albums[i]; Box(Modifier.padding(horizontal = 20.dp)) { SettingRow(a.name, countText(a.count, "item"), Glyphs.Album) { album = a.id } } }
                 }
-                items.isEmpty() && vm.loaded -> EmptyNote(Glyphs.Photo, "Nothing to choose here", "Try another tab or search.", space)
-                else -> MediaGrid(remember(items, vm.today) { sectionsOf(items, vm.today, vm.zone) }, vm.zone, deeds, space)
+                shelf != null && shelf.items.isEmpty() && vm.loaded -> EmptyNote(Glyphs.Photo, "Nothing to choose here", "Try another tab or search.", space)
+                shelf != null -> MediaGrid(shelf, vm.zone, deeds, space)
             }
             Column(Modifier.align(Alignment.TopCenter).background(Paint.canvas).statusBarsPadding().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {

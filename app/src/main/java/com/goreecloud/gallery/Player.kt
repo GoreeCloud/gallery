@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -217,7 +218,7 @@ fun PlayerPage(
             onDispose { bars?.show(WindowInsetsCompat.Type.systemBars()) }
         }
         if (sideways) {
-            Box(Modifier.fillMaxSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClickLabel = "Show or hide the controls") { controls = !controls }) {
+            Box(Modifier.fillMaxSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClickLabel = "Show or hide the controls") { controls = !controls }.semantics { contentDescription = "Video" }) {
                 picture(Modifier.fillMaxSize())
                 if (controls || !playing) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .38f)).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
                     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
@@ -240,7 +241,7 @@ fun PlayerPage(
                 if (onShare != null) RoundButton(Glyphs.Share, "Share", onShare)
                 if (onTrash != null) RoundButton(Glyphs.Trash, "Move to Trash", onTrash)
             }
-            Box(Modifier.weight(1f).fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (playing) "Pause" else "Play") { toggle() }) { picture(Modifier.fillMaxSize()) }
+            Box(Modifier.weight(1f).fillMaxWidth().clickable(onClickLabel = if (playing) "Pause" else "Play") { toggle() }.semantics { contentDescription = "Video" }) { picture(Modifier.fillMaxSize()) }
             Column(Modifier.widthIn(max = 640.dp).align(Alignment.CenterHorizontally).padding(horizontal = 20.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
                 clip?.strip?.takeIf { it.isNotEmpty() }?.let { strip ->
                     Row(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp))) {
@@ -273,10 +274,10 @@ private fun Tool(icon: ImageVector?, word: String?, label: String, spoken: Strin
             .then(if (spoken != null) Modifier.semantics(mergeDescendants = true) { contentDescription = spoken } else Modifier),
         Arrangement.spacedBy(4.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.height(24.dp), Alignment.Center) {
+        Box(Modifier.heightIn(min = 24.dp), Alignment.Center) {
             if (icon != null) Icon(icon, null, Modifier.size(24.dp), ink)
             if (word != null) Text(word, color = ink, fontSize = 18.sp, fontWeight = Strong)
         }
-        Text(label, color = ink, fontSize = 13.sp, maxLines = 1)
+        Text(label, color = ink, fontSize = 13.sp, lineHeight = 17.sp, textAlign = TextAlign.Center, maxLines = 2)
     }
 }

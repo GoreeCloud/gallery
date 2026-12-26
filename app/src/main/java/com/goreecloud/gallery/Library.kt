@@ -56,16 +56,16 @@ class Library(private val context: Context) {
         awaitClose { resolver.unregisterContentObserver(observer) }
     }.conflate()
 
-    /** Looks into photos that have no date yet. Returns true when the order may have changed. */
-    suspend fun findDates(items: List<Media>): Boolean = withContext(Dispatchers.IO) {
+    /** Looks into photos that have no date yet, and calls [found] when the order may have changed. */
+    suspend fun findDates(items: List<Media>, found: () -> Unit) = withContext(Dispatchers.IO) {
         val job = coroutineContext
-        dates.look(items.filterNot { it.dated }, java.time.ZoneId.systemDefault()) { job.isActive }
+        dates.look(items.filterNot { it.dated }, java.time.ZoneId.systemDefault(), { job.isActive }, found)
     }
 
     /** Newest first. With [limit], only the newest ones, so the first screen does not wait for the rest. */
     suspend fun read(trash: Boolean = false, limit: Int = 0): List<Media> = withContext(Dispatchers.IO) {
         if (access() == Access.None) return@withContext emptyList()
-        val order = if (trash) MediaColumns.DATE_EXPIRES + " DESC" else MediaColumns.DATE_TAKEN + " DESC"
+        val order = if (trash) MediaColumns.DATE_EXPIRES + " DESC" else MediaColumns.DATE_TAKEN + " DESC, " + MediaColumns.DATE_MODIFIED + " DESC"
         val what = Bundle().apply {
             putString(ContentResolver.QUERY_ARG_SQL_SELECTION, FileColumns.MEDIA_TYPE + " IN (?, ?)")
             putStringArray(
@@ -122,12 +122,18 @@ class Library(private val context: Context) {
 
     fun askWrite(items: List<Media>) = MediaStore.createWriteRequest(resolver, items.map { it.uri }).intentSender
 
-    /** Moves items into an album folder on the same storage. Android renames the file, so nothing is copied. */
-    suspend fun moveTo(items: List<Media>, folder: String): Int = withContext(Dispatchers.IO) {
-        items.count { item ->
-            val place = android.content.ContentValues().apply { put(MediaColumns.RELATIVE_PATH, folder) }
-            runCatching { resolver.update(item.uri, place, null, null) == 1 }.getOrDefault(false)
+    /**
+     * Moves items into an album folder on the same storage. Android renames the file, so nothing is copied.
+     * Returns each item that moved with its new mark, because Android may change a name that already exists there.
+     */
+    suspend fun moveTo(items: List<Media>, folder: String): Map<Media, String> = withContext(Dispatchers.IO) {
+        val place = android.content.ContentValues().apply { put(MediaColumns.RELATIVE_PATH, folder) }
+        val moved = LinkedHashMap<Media, String>()
+        for (item in items) runCatching {
+            if (resolver.update(item.uri, place, null, null) == 1) moved[item] = resolver.query(item.uri, arrayOf(MediaColumns.RELATIVE_PATH, MediaColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) + it.getString(1) else null } ?: (folder + item.name)
         }
+        moved
     }
 
     fun askDelete(items: List<Media>) = MediaStore.createDeleteRequest(resolver, items.map { it.uri }).intentSender
@@ -137,7 +143,8 @@ class Library(private val context: Context) {
      * Android 11 cannot do that, so [hidesPlace] is false there and the person is told.
      */
     fun shareIntent(items: List<Media>): Intent {
-        val uris = ArrayList(items.map { if (hidesPlace) MediaStore.getRedactedUri(resolver, it.uri) ?: it.uri else it.uri })
+        val plain = items.map { it.uri }
+        val uris = ArrayList(if (hidesPlace) MediaStore.getRedactedUri(resolver, plain) else plain)
         val type = when {
             items.all { it.video } -> "video/*"
             items.none { it.video } -> "image/*"
@@ -153,6 +160,11 @@ class Library(private val context: Context) {
     }
 
     companion object {
+        /** Android refuses a question about more items than this. */
+        const val ONE_QUESTION = 2000
+        /** Other apps and Android itself fail when they get many more than this at once. */
+        const val ONE_SHARE = 500
+
         val hidesPlace: Boolean get() = Build.VERSION.SDK_INT >= 31
 
         /** From Android 14 on, a person can allow single photos. */

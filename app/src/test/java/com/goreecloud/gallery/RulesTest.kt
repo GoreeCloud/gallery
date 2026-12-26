@@ -107,6 +107,33 @@ class RulesTest {
         for (bad in listOf("a.jpg", "1234567890123.jpg", "20239999_1.jpg", "file_120230512.jpg")) assertNull(bad, nameDate(bad, zone))
     }
 
+    @Test fun partsOfALargeJobAreReportedHonestly() {
+        assertEquals("Moved 1 item to Trash", amount(1, 1, "Moved", "to Trash"))
+        assertEquals("Restored 4,000 items", amount(4000, 4000, "Restored", ""))
+        assertEquals("Moved 2,000 of 4,500 items to Trash. The others are where they were", amount(2000, 4500, "Moved", "to Trash"))
+    }
+
+    @Test fun photosAndVideosNeverShareAKey() {
+        val photo = at("2026-12-25"); val film = photo.copy(video = true)
+        assertTrue(photo.key != film.key)
+        assertEquals(200, (0L until 100).flatMap { listOf(photo.copy(id = it).key, film.copy(id = it).key) }.toSet().size)
+    }
+
+    /** Comparing two copies of a large library has to be instant. It once froze the app for four seconds. */
+    @Test fun rowsAreNotComparedByContent() {
+        val items = (1..50_000).map { at("2026-12-25") }
+        val one = shelfOf(items, today, zone).blocks(3, false); val two = shelfOf(items, today, zone).blocks(3, false)
+        val began = System.nanoTime()
+        repeat(100) { assertTrue(one != two) }
+        assertTrue((System.nanoTime() - began) / 1_000_000 < 500)
+    }
+
+    @Test fun aShelfKeepsItsRows() {
+        val shelf = shelfOf((1..40).map { at("2026-12-25") }, today, zone)
+        assertTrue(shelf.blocks(3, false) === shelf.blocks(3, false))
+        assertTrue(shelf.blocks(3, false) != shelf.blocks(5, false))
+    }
+
     @Test fun albumNames() {
         assertEquals("Lake 2026", albumName("  Lake 2026 "))
         for (bad in listOf("", " ", "..", "a/b", "../x", "a\u0000", "x".repeat(61))) assertNull(albumName(bad))

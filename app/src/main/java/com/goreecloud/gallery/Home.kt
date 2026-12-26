@@ -1,18 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.goreecloud.gallery
 
+import androidx.activity.compose.ReportDrawnWhen
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -52,12 +57,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -66,6 +79,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -84,7 +98,8 @@ fun SearchBar(modifier: Modifier = Modifier, onSearch: () -> Unit, onSettings: (
             Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
         ) {
             Icon(Glyphs.Glass, null, Modifier.size(22.dp), Paint.soft)
-            Text("Search photos and videos", color = Paint.soft, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // A shorter hint for very large letters, so it is never cut off.
+            Text(if (LocalDensity.current.fontScale > 1.3f) "Search" else "Search photos and videos", color = Paint.soft, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (onSettings != null) RoundButton(Glyphs.Set, "Settings", onSettings)
     }
@@ -131,11 +146,8 @@ fun Home(vm: Model, route: String, go: (String) -> Unit, back: () -> Unit, onTab
 
     fun deeds(source: String, badge: (@Composable androidx.compose.foundation.layout.BoxScope.(Media) -> Unit)? = null) = GridDeeds(
         open = { m -> if (page == "Trash") vm.pick(m) else if (m.video && page == "Videos") go("play|${m.id}") else go("view|$source|${m.id}|${if (m.video) "v" else "p"}") },
-        picked = vm.picked, onHold = { vm.pick(it) }, onPick = { vm.pick(it) }, choosing = choosing,
-        onPickAll = { all ->
-            val rest = all.filter { m -> vm.picked.none { it.same(m) } }
-            vm.picked = if (rest.isEmpty()) vm.picked.filter { m -> all.none { it.same(m) } } else vm.picked + rest
-        }, badge = badge,
+        picked = vm.pickedKeys, onHold = { vm.pick(it) }, onPick = { vm.pick(it) }, choosing = choosing,
+        onPickAll = vm::pickAll, badge = badge,
     )
 
     val spots = remember { Spots() }
@@ -143,24 +155,23 @@ fun Home(vm: Model, route: String, go: (String) -> Unit, back: () -> Unit, onTab
         when {
             none -> NoAccess(askAccess, openSettings, padding)
             page == "Photos" -> {
-                val sections = remember(vm.photos, vm.today, vm.zone) { sectionsOf(vm.photos, vm.today, vm.zone) }
                 val some = vm.access == Access.Some
-                if (sections.isEmpty() && vm.loaded) EmptyNote(Glyphs.Photo, "No photos here yet", if (vm.all.isEmpty()) "New photos show up by themselves." else "Your albums may be turned off. Look in Settings, then Albums in Photos.", padding)
-                else MediaGrid(sections, vm.zone, deeds("photos"), padding, heads = if (some) 1 else 0, head = { if (some) item(key = "some") { SomeAccess(vm.all.size, askAccess, openSettings) } })
+                ReportDrawnWhen { vm.photos.isNotEmpty() || vm.loaded }
+                if (vm.photos.isEmpty() && vm.loaded) EmptyNote(Glyphs.Photo, "No photos here yet", if (vm.all.isEmpty()) "New photos show up by themselves." else "Your albums may be turned off. Look in Settings, then Albums in Photos.", padding)
+                else MediaGrid(vm.photoShelf, vm.zone, deeds("photos"), padding, heads = if (some) 1 else 0, head = { if (some) item(key = "some") { SomeAccess(vm.all.size, askAccess, openSettings) } })
             }
             page == "Videos" -> {
-                val sections = remember(vm.videos, vm.today, vm.zone) { sectionsOf(vm.videos, vm.today, vm.zone) }
-                if (sections.isEmpty() && vm.loaded) EmptyNote(Glyphs.Video, "No videos yet", "New videos show up by themselves.", padding)
-                else MediaGrid(sections, vm.zone, deeds("videos"), padding)
+                if (vm.videos.isEmpty() && vm.loaded) EmptyNote(Glyphs.Video, "No videos yet", "New videos show up by themselves.", padding)
+                else MediaGrid(vm.videoShelf, vm.zone, deeds("videos"), padding)
             }
             page == "Albums" -> AlbumsPage(vm, padding, { go("album|$it") }, { dialog = "new" })
             page == "album" -> {
                 val id = part.getOrElse(1) { "" }
-                val items = remember(vm.all, vm.favorites, id) { itemsOf(vm, "album:$id") }
+                val shelf = rememberShelf(vm, "album:$id", vm.all, vm.favorites) { itemsOf(vm, "album:$id") }
+                val items = shelf?.items.orEmpty()
                 val name = if (id == "favorites") "Favorites" else items.firstOrNull()?.album ?: "Album"
-                val sections = remember(items, vm.today, vm.zone) { sectionsOf(items, vm.today, vm.zone) }
-                if (items.isEmpty() && vm.loaded) LaunchedEffect(Unit) { back() }
-                MediaGrid(sections, vm.zone, deeds("album:$id"), padding, heads = 1, head = {
+                if (shelf != null && items.isEmpty() && vm.loaded) LaunchedEffect(Unit) { back() }
+                if (shelf != null) MediaGrid(shelf, vm.zone, deeds("album:$id"), padding, heads = 1, head = {
                     item(key = "title") {
                         Row(Modifier.padding(start = 8.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                             RoundButton(Glyphs.Back, "Back to Albums", back); PageTitle(name, Modifier.weight(1f)); Text(countText(items.size, "item"), color = Paint.soft, fontSize = 14.sp)
@@ -207,9 +218,17 @@ fun Home(vm: Model, route: String, go: (String) -> Unit, back: () -> Unit, onTab
         "empty" -> AlertDialog(
             { dialog = null }, { WordButton("Empty trash", { dialog = null; vm.delete(vm.trash) }, color = Paint.danger) },
             dismissButton = { WordButton("Keep them", { dialog = null }) }, title = { Text("Empty the Trash?") },
-            text = { Text("This deletes " + countText(vm.trash.size, "item") + " for good. They can’t be restored.", fontSize = 16.sp, lineHeight = 24.sp) },
+            text = { Text("This deletes " + countText(vm.trash.size, "item") + " for good. This can’t be undone.", fontSize = 16.sp, lineHeight = 24.sp) },
         )
     }
+}
+
+/** Works out the dates of a page away from the screen. Until then the old page stays. */
+@Composable
+fun rememberShelf(vm: Model, name: String, vararg from: Any?, items: () -> List<Media>): Shelf? {
+    var shown by remember(name) { mutableStateOf(vm.ready(name)) }
+    LaunchedEffect(name, vm.today, vm.zone, *from) { shown = vm.make(name, items) }
+    return shown
 }
 
 fun itemsOf(vm: Model, source: String): List<Media> = when {
@@ -234,7 +253,14 @@ fun rememberShare(vm: Model): (List<Media>) -> Unit {
             text = { Text("Android 11 can’t take the place out of a photo when you share it.", fontSize = 16.sp, lineHeight = 24.sp) },
         )
     }
-    return { items -> if (items.isNotEmpty()) { if (Library.hidesPlace) send(items) else waiting = items } }
+    return { items ->
+        when {
+            items.isEmpty() -> Unit
+            items.size > Library.ONE_SHARE -> vm.say("Share at most ${Library.ONE_SHARE} at once")
+            Library.hidesPlace -> send(items)
+            else -> waiting = items
+        }
+    }
 }
 
 @Composable
@@ -260,12 +286,29 @@ private fun SomeAccess(count: Int, askAccess: () -> Unit, openSettings: () -> Un
     }
 }
 
+/** The three frames of the icon, still without a picture. */
+@Composable
+private fun EmptyFrames(modifier: Modifier) {
+    val color = Paint.brand
+    Canvas(modifier.size(190.dp, 152.dp)) {
+        val u = size.width / 190
+        val line = Stroke(4 * u)
+        listOf(8f to 26f, 70f to 8f, 132f to 26f).forEach { (x, y) -> drawRoundRect(color, Offset(x * u, y * u), Size(50 * u, (152 - 2 * y) * u), CornerRadius(15 * u), line) }
+        val dots = Stroke(4 * u, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(2 * u, 10 * u)))
+        listOf(8f to 104f to (56f to 58f), 72f to 60f to (118f to 107f), 134f to 84f to (180f to 118f)).forEach { (from, to) ->
+            drawPath(Path().apply { moveTo(from.first * u, from.second * u); lineTo(to.first * u, to.second * u) }, color, style = dots)
+        }
+    }
+}
+
 @Composable
 private fun NoAccess(askAccess: () -> Unit, openSettings: () -> Unit, padding: PaddingValues) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
         item {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                EmptyNote(Glyphs.Lock, "Gallery can’t see your photos yet", "They’re safe where they are. Android needs your permission before Gallery can show them.", PaddingValues())
+                EmptyFrames(Modifier.padding(top = 60.dp, bottom = 28.dp))
+                Text("Gallery can’t see your photos yet", Modifier.padding(horizontal = 28.dp).semantics { heading() }, Paint.text, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = (-.5).sp, textAlign = TextAlign.Center)
+                Text("They’re safe where they are. Android needs your permission before Gallery can show them.", Modifier.widthIn(max = 480.dp).padding(start = 28.dp, end = 28.dp, top = 10.dp, bottom = 26.dp), Paint.soft, fontSize = 17.sp, lineHeight = 25.sp, textAlign = TextAlign.Center)
                 BigButton("Allow photos and videos", askAccess, Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 28.dp))
                 WordButton("Open phone settings", openSettings, Modifier.padding(top = 4.dp))
             }
@@ -307,14 +350,14 @@ private fun androidx.compose.foundation.layout.BoxScope.DaysLeft(item: Media) {
 @Composable
 private fun TrashPage(vm: Model, padding: PaddingValues, deeds: GridDeeds, ask: (String) -> Unit) {
     if (vm.trash.isEmpty()) { if (vm.loaded) EmptyNote(Glyphs.Trash, "Trash is empty", "Photos and videos you delete wait here first, so you can bring them back.", padding); return }
-    val section = remember(vm.trash) { listOf(Section("trash", "", "", vm.trash)) }
-    MediaGrid(section, vm.zone, deeds, padding, plain = true, handle = false, heads = 1, head = {
+    val shelf = remember(vm.trash) { Shelf(vm.trash, listOf(Section("trash", "", "", vm.trash))) }
+    MediaGrid(shelf, vm.zone, deeds, padding, plain = true, handle = false, heads = 1, head = {
         item(key = "top") {
             Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp)) {
                 PageTitle("Trash")
                 Text(countText(vm.trash.size, "item") + ", " + sizeText(vm.trash.sumOf { it.size }) + ". Each one is deleted for good when its days run out.", Modifier.padding(top = 6.dp, bottom = 16.dp), Paint.soft, fontSize = 16.sp, lineHeight = 23.sp)
-                Row(Modifier.padding(bottom = 18.dp), Arrangement.spacedBy(12.dp)) {
-                    BigButton("Restore all", { ask("restore") }, Modifier.weight(1f), Kind.Second); BigButton("Empty trash", { ask("empty") }, Modifier.weight(1f), Kind.Danger)
+                Row(Modifier.padding(bottom = 18.dp).height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) {
+                    BigButton("Restore all", { ask("restore") }, Modifier.weight(1f).fillMaxHeight(), Kind.Second); BigButton("Empty trash", { ask("empty") }, Modifier.weight(1f).fillMaxHeight(), Kind.Danger)
                 }
             }
         }
@@ -324,7 +367,7 @@ private fun TrashPage(vm: Model, padding: PaddingValues, deeds: GridDeeds, ask: 
 @Composable
 private fun SearchPage(vm: Model, padding: PaddingValues, deeds: GridDeeds) {
     LaunchedEffect(vm.query) { delay(120); vm.find(vm.query) }
-    val sections = remember(vm.found, vm.today, vm.zone) { sectionsOf(vm.found, vm.today, vm.zone) }
+    val shelf = rememberShelf(vm, "search", vm.found) { vm.found }
     if (vm.query.isBlank() || vm.found.isEmpty()) {
         LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = padding) {
             item {
@@ -343,7 +386,7 @@ private fun SearchPage(vm: Model, padding: PaddingValues, deeds: GridDeeds) {
                 }
             }
         }
-    } else MediaGrid(sections, vm.zone, deeds, padding, heads = 1, head = {
+    } else if (shelf != null) MediaGrid(shelf, vm.zone, deeds, padding, heads = 1, head = {
         item(key = "note") {
             Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Icon(Glyphs.Lock, null, Modifier.size(18.dp), Paint.soft); Text(countText(vm.found.size, "item") + ". Searched on this phone only", color = Paint.soft, fontSize = 15.sp)

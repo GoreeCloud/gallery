@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 
@@ -75,7 +77,7 @@ class MainActivity : ComponentActivity() {
         }
         LaunchedEffect(Unit) { vm.questions.collect { question = it; confirm.launch(IntentSenderRequest.Builder(it.sender).build()) } }
         val bar = remember { SnackbarHostState() }
-        LaunchedEffect(Unit) { vm.messages.collect { bar.currentSnackbarData?.dismiss(); bar.showSnackbar(it) } }
+        LaunchedEffect(Unit) { vm.messages.collect { bar.currentSnackbarData?.dismiss(); bar.showSnackbar(it, duration = if (it.length > 40) SnackbarDuration.Long else SnackbarDuration.Short) } }
 
         GalleryTheme(dark) {
             Box(Modifier.fillMaxSize().background(Paint.canvas)) {
@@ -95,7 +97,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                SnackbarHost(bar, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 88.dp).widthIn(max = 520.dp)) { Snackbar(it, shape = RoundedCornerShape(26.dp)) }
+                SnackbarHost(bar, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = 88.dp + 14.dp * (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f)).widthIn(max = 520.dp)) { Snackbar(it, shape = RoundedCornerShape(26.dp)) }
             }
         }
     }
