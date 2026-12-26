@@ -2,6 +2,7 @@
 package com.goreecloud.gallery.test;
 
 import android.app.Activity;
+import android.app.ActivityOptions;
 import android.appwidget.AppWidgetHost;
 import android.appwidget.AppWidgetHostView;
 import android.appwidget.AppWidgetManager;
@@ -24,6 +25,7 @@ public class HostActivity extends Activity {
     /** One for the whole test app. An old page that closes late would otherwise stop the news for the new page. */
     private static AppWidgetHost host;
     private LinearLayout page;
+    private int waiting;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -35,6 +37,17 @@ public class HostActivity extends Activity {
     }
 
     @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); show(intent); }
+
+    /** Android 14 lets an app open a page of another app only while it is in front. A real home screen always is. */
+    @Override public void onWindowFocusChanged(boolean front) {
+        super.onWindowFocusChanged(front);
+        if (!front || waiting == 0) return;
+        int id = waiting; waiting = 0;
+        Bundle may = null;
+        if (android.os.Build.VERSION.SDK_INT >= 34)
+            may = ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle();
+        host.startAppWidgetConfigureActivityForResult(this, id, 0, 1, may);
+    }
 
     /** "widgets" holds texts such as "DayWidget 265 151". "ask" opens the page that Gallery shows when a widget is added. */
     private void show(Intent intent) {
@@ -62,7 +75,7 @@ public class HostActivity extends Activity {
             page.addView(view, place);
             if (android.os.Build.VERSION.SDK_INT >= 31) view.updateAppWidgetSize(new Bundle(), List.of(new SizeF(w, h)));
             else view.updateAppWidgetSize(null, w, h, w, h);
-            if (intent.getBooleanExtra("ask", false)) host.startAppWidgetConfigureActivityForResult(this, id, 0, 1, null);
+            if (intent.getBooleanExtra("ask", false)) waiting = id;
         }
         say("Ready");
     }
