@@ -77,10 +77,13 @@ abstract class Stage {
     /** Photos that belong to nobody, as if a camera app that is gone had made them. The app can't see these by itself. */
     protected fun strangers(vararg pictures: String) = pictures.forEachIndexed { i, picture ->
         val from = File(shots, "stranger.jpg").apply { outputStream().use { source(picture)!!.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
-        val to = "/sdcard/DCIM/Camera/Gallery_test_$i.jpg"
-        shell("mkdir -p /sdcard/DCIM/Camera"); shell("cp ${from.path} $to"); from.delete()
+        val to = "/storage/emulated/0/DCIM/Camera/Gallery_test_$i.jpg"
+        shell("mkdir -p /storage/emulated/0/DCIM/Camera"); shell("cp ${from.path} $to"); from.delete()
         copied += to
         shell("content call --uri content://media --method scan_file --arg $to")
+    }.also {
+        val listed = look(60) { shell("content query --uri content://media/external/images/media --projection _id").lines().count { it.startsWith("Row") }.takeIf { it == pictures.size } }
+        assertNotNull("The test phone did not list the prepared photos", listed)
     }
 
     /** Only the pictures this test made. Never a whole library. */
@@ -137,7 +140,7 @@ abstract class Stage {
         repeat(times) { if (android.os.Build.VERSION.SDK_INT >= 34) tools.uiAutomation.clearCache(); what()?.let { return it }; Thread.sleep(200) }
         return null
     }
-    protected fun find(what: BySelector): UiObject2 = look { device.findObject(what) } ?: run { shot("missing"); throw AssertionError("Not on the screen: $what") }
+    protected fun find(what: BySelector): UiObject2 = look(100) { device.findObject(what) } ?: run { shot("missing"); throw AssertionError("Not on the screen: $what") }
     protected fun tap(text: String) = find(By.text(text)).click()
     protected fun reach(text: String): UiObject2 {
         repeat(6) { if (look(3) { device.findObject(By.text(text)) } == null) device.findObject(By.scrollable(true))?.scroll(Direction.DOWN, .6f) }
@@ -156,8 +159,8 @@ abstract class Stage {
         look { true }
         fun UiObject2.speaks(): Boolean = !text.isNullOrBlank() || !contentDescription.isNullOrBlank() || children.any { it.speaks() }
         runCatching { device.findObjects(By.clickable(true).pkg(app.packageName)) }.getOrDefault(emptyList()).forEach { part ->
-            // A row that is mostly below the edge has its words out of sight.
-            runCatching { if (!part.speaks() && part.visibleBounds.bottom < device.displayHeight * .94) unnamed += "$screen: ${part.className} at ${part.visibleBounds.toShortString()}" }
+            // The words of a card can be out of sight below the edge, the bar or a message.
+            runCatching { if (!part.speaks() && part.visibleBounds.bottom < device.displayHeight * .76) unnamed += "$screen: ${part.className} at ${part.visibleBounds.toShortString()}" }
         }
     }
 

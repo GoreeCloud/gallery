@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
@@ -76,7 +77,7 @@ class MainActivity : ComponentActivity() {
         }
         LaunchedEffect(Unit) { vm.questions.collect { question = it; confirm.launch(IntentSenderRequest.Builder(it.sender).build()) } }
         val bar = remember { SnackbarHostState() }
-        LaunchedEffect(Unit) { vm.messages.collect { bar.currentSnackbarData?.dismiss(); bar.showSnackbar(it) } }
+        LaunchedEffect(Unit) { vm.messages.collect { bar.currentSnackbarData?.dismiss(); bar.showSnackbar(it, duration = if (it.length > 40) SnackbarDuration.Long else SnackbarDuration.Short) } }
 
         GalleryTheme(dark) {
             Box(Modifier.fillMaxSize().background(Paint.canvas)) {

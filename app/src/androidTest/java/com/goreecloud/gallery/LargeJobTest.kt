@@ -35,17 +35,17 @@ class LargeJobTest : Stage() {
 
     @Test fun restoringMoreThanOneQuestionHolds() {
         open(); tap("Choose only some photos"); tap("Continue"); find(By.text("Show me three short tips")).click(); tap("Open my photos")
-        tap("Trash"); tap("Restore all"); once("allow")
+        tap("Trash"); find(By.textStartsWith("%,d items".format(many))); tap("Restore all"); once("allow")
         // The first part is back. Android now asks about the rest.
         look(400) { true.takeIf { count() == Library.ONE_QUESTION } }; assertEquals(Library.ONE_QUESTION, count())
         once("allow"); look(400) { true.takeIf { count() == many } }; find(By.text("Restored %,d items".format(many))); assertEquals(many, count())
 
         // A no in the middle stops there, and Gallery says how far it came.
         made.forEach { app.contentResolver.update(it, ContentValues().apply { put(MediaStore.MediaColumns.IS_TRASHED, 1) }, null, null) }
-        find(By.text("Restore all")); tap("Restore all"); once("allow")
+        find(By.textStartsWith("%,d items".format(many))); tap("Restore all"); once("allow")
         look(400) { true.takeIf { count() == Library.ONE_QUESTION } }
         once("deny|don.t allow|cancel")
-        find(By.text("Restored %,d of %,d items. The others are where they were".format(Library.ONE_QUESTION, many)))
+        find(By.text("Restored %,d of %,d items. The others are where they were".format(Library.ONE_QUESTION, many))); shot("d1-stopped-halfway")
         finished("restoringMoreThanOneQuestionHolds")
     }
 }
