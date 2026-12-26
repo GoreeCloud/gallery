@@ -120,6 +120,12 @@ object Widgets {
         }
     }
 
+    /** A widget keeps its album when the album gets another name. */
+    fun albumRenamed(context: Context, old: Long, new: Long, name: String) {
+        ids(context, Piece.Frame).forEach { id -> if (choice(context, id).album == old) change(context, id) { it.copy(album = new, albumName = name) } }
+        refreshSoon(context)
+    }
+
     fun forget(context: Context, id: Int) = saved(context).edit { listOf("covered", "hearts", "album", "name", "step", "open").forEach { remove("$id.$it") } }
 
     // ---- Covering
@@ -240,7 +246,8 @@ object Widgets {
         fun note(icon: Int, tap: PendingIntent, words: (Boolean) -> String) = Scene.Note(words, icon, tap)
         if (gallery.library.access() == Access.None) return note(R.drawable.w_photo, show(context, id, 0, "")) { Say.noAccess(it) }
         val choices = withContext(Dispatchers.Main) { gallery.choices.now }
-        val all = items(context, gallery.library)
+        // An archived album stays out of every widget.
+        val all = items(context, gallery.library).filter { it.folder !in choices.archived }
         val today = LocalDate.now(); val zone = ZoneId.systemDefault()
         val reveal = tell(context, piece, OPEN, id)
         when (piece) {

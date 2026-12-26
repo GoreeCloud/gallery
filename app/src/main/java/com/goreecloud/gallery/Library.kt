@@ -144,6 +144,11 @@ class Library(private val context: Context) {
         moved
     }
 
+    /** Android counts an album by its place, so an album with a new name also has a new number. */
+    suspend fun albumIdOf(item: Media): Long? = withContext(Dispatchers.IO) {
+        runCatching { resolver.query(item.uri, arrayOf(MediaColumns.BUCKET_ID), null, null, null)?.use { if (it.moveToFirst()) it.getLong(0) else null } }.getOrNull()
+    }
+
     fun askDelete(items: List<Media>) = MediaStore.createDeleteRequest(resolver, items.map { it.uri }).intentSender
 
     /**

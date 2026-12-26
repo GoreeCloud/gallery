@@ -102,7 +102,7 @@ fun RoundButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier:
     ) { Icon(icon, null, Modifier.size(24.dp), tint) }
 }
 
-enum class Kind { Main, Second, Danger }
+enum class Kind { Main, Second, Danger, Delete }
 
 @Composable
 fun BigButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, kind: Kind = Kind.Main, enabled: Boolean = true) {
@@ -111,6 +111,7 @@ fun BigButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier,
         Kind.Main -> Paint.brand to Paint.onBrand
         Kind.Second -> Paint.tint to Paint.onTint
         Kind.Danger -> Paint.bar to Paint.danger
+        Kind.Delete -> Paint.danger to Paint.onDanger
     }
     Box(
         modifier.heightIn(min = 52.dp).clip(shape).background(if (enabled) fill else fill.copy(alpha = .38f))

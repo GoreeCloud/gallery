@@ -3,8 +3,11 @@ package com.goreecloud.gallery
 
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,8 +15,8 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +34,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -47,18 +51,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
@@ -66,15 +74,23 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -151,7 +167,11 @@ fun Home(vm: Model, route: String, go: (String) -> Unit, back: () -> Unit, onTab
     )
 
     val spots = remember { Spots() }
+    val hold = remember { AlbumHold() }
+    var sheet by remember { mutableStateOf<Pair<String, AlbumEntry>?>(null) }
     CompositionLocalProvider(LocalSpots provides spots) { Box(Modifier.fillMaxSize()) {
+        // Behind an open menu, a screen reader finds nothing else.
+        Box(Modifier.fillMaxSize().then(if (hold.menuOpen) Modifier.clearAndSetSemantics { } else Modifier)) {
         when {
             none -> NoAccess(askAccess, openSettings, padding)
             page == "Photos" -> {
@@ -164,7 +184,8 @@ fun Home(vm: Model, route: String, go: (String) -> Unit, back: () -> Unit, onTab
                 if (vm.videos.isEmpty() && vm.loaded) EmptyNote(Glyphs.Video, "No videos yet", "New videos show up by themselves.", padding)
                 else MediaGrid(vm.videoShelf, vm.zone, deeds("videos"), padding)
             }
-            page == "Albums" -> AlbumsPage(vm, padding, { go("album|$it") }, { dialog = "new" })
+            page == "Albums" -> AlbumsPage(vm, padding, hold, { go("album|$it") }, { dialog = "new" }) { go("archived") }
+            page == "archived" -> ArchivedPage(vm, padding, hold, { go("album|$it") }, back)
             page == "album" -> {
                 val id = part.getOrElse(1) { "" }
                 val shelf = rememberShelf(vm, "album:$id", vm.all, vm.favorites) { itemsOf(vm, "album:$id") }
@@ -202,14 +223,45 @@ fun Home(vm: Model, route: String, go: (String) -> Unit, back: () -> Unit, onTab
             choosing -> PickedBar(vm, bottom) {
                 PillItem(Glyphs.Share, "Share", { share(vm.picked) }); PillItem(Glyphs.Plus, "Album", { dialog = "album" }); PillItem(Glyphs.Trash, "Trash", { vm.moveToTrash(vm.picked) })
             }
-            else -> MainBar(if (page == "album") "Albums" else page, onTab, bottom)
+            hold.dragging -> BottomPill(bottom) {
+                Column(Modifier.weight(1f).padding(horizontal = 18.dp, vertical = 6.dp)) {
+                    Text("Let go where it should stay", color = Paint.text, fontSize = 16.sp, fontWeight = Strong)
+                    if (vm.cards.any { it.pinned }) Text("Pinned albums always come first", color = Paint.soft, fontSize = 14.sp)
+                }
+            }
+            else -> MainBar(if (page == "album" || page == "archived") "Albums" else page, onTab, bottom)
         }
 
         val tip = vm.choices.tip
         if (page == "Photos" && !none && vm.loaded && !choosing && tip in 1..3) TipCard(
             tip, spots, { vm.store.change { it.copy(tip = if (tip == 3) 0 else tip + 1) } }, { vm.store.change { it.copy(tip = 0) } },
         )
+        }
+        if (hold.dragging) DraggedAlbum(hold)
+        if (hold.menuOpen) AlbumMenu(hold, page == "archived", hold::clear) { what ->
+            val entry = hold.entry; hold.clear()
+            if (entry != null) when (what) {
+                "pin" -> vm.pin(entry)
+                "share" -> share(vm.itemsIn(entry))
+                "select" -> { vm.picked = vm.itemsIn(entry); go("album|${entry.route}") }
+                "cover" -> go("cover|${entry.route}")
+                "archive" -> vm.archive(entry)
+                "back" -> vm.bringBack(entry)
+                else -> sheet = what to entry
+            }
+        }
     } }
+
+    sheet?.let { (what, entry) ->
+        val close = { sheet = null }
+        val items = remember(entry, vm.all) { vm.itemsIn(entry) }
+        when (what) {
+            "rename" -> RenameSheet(entry, { vm.nameTaken(entry, it) }, close) { vm.rename(entry, it); close() }
+            "delete" -> DeleteSheet(entry, items, close) { vm.moveToTrash(items); close() }
+            "move" -> AlbumSheet(vm, items, close)
+            "details" -> DetailsSheet(vm, entry, items, close)
+        }
+    }
 
     when (dialog) {
         "album" -> AlbumSheet(vm, vm.picked) { dialog = null }
@@ -238,8 +290,8 @@ fun itemsOf(vm: Model, source: String): List<Media> = when {
     source == "album:favorites" -> vm.favorites
     // Both come from the widget On This Day.
     source == "day" -> onThisDay(vm.photos, vm.choices.favorites, vm.today, vm.zone).flatMap { it.photos }
-    source == "dayhearts" -> onThisDay(vm.favorites, vm.choices.favorites, vm.today, vm.zone).flatMap { it.photos }
-    source == "hearts" -> heartsFirst(vm.favorites, vm.choices.favorites)
+    source == "dayhearts" -> onThisDay(vm.favorites.filter { it.folder !in vm.choices.archived }, vm.choices.favorites, vm.today, vm.zone).flatMap { it.photos }
+    source == "hearts" -> heartsFirst(vm.favorites.filter { it.folder !in vm.choices.archived }, vm.choices.favorites)
     source.startsWith("album:") -> source.drop(6).toLongOrNull().let { id -> vm.all.filter { it.albumId == id } }
     else -> emptyList()
 }
@@ -320,26 +372,173 @@ private fun NoAccess(askAccess: () -> Unit, openSettings: () -> Unit, padding: P
     }
 }
 
+private val AlbumSpace = 12.dp
+
 @Composable
-private fun AlbumsPage(vm: Model, padding: PaddingValues, open: (String) -> Unit, onNew: () -> Unit) {
-    val space = PaddingValues(start = 12.dp, end = 12.dp, top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())
-    LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), contentPadding = space, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
+private fun AlbumsPage(vm: Model, padding: PaddingValues, hold: AlbumHold, open: (String) -> Unit, onNew: () -> Unit, onArchived: () -> Unit) {
+    val space = PaddingValues(start = AlbumSpace, end = AlbumSpace, top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())
+    val grid = rememberLazyGridState()
+    val places = remember { HashMap<String, Rect>() }
+    var paper by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var speed by remember { mutableFloatStateOf(0f) }
+    var finger by remember { mutableStateOf(Offset.Zero) }
+    val feel = LocalHapticFeedback.current
+    val shown = if (hold.dragging) hold.list else vm.cards
+    val pins = vm.cards.count { it.pinned }
+
+    fun lift(entry: AlbumEntry): Boolean {
+        val at = places[entry.key] ?: return false
+        hold.clear(); hold.bounds = at; hold.entry = entry
+        feel.performHapticFeedback(HapticFeedbackType.LongPress)
+        return true
+    }
+    /** The place below the finger. It goes by the finished layout, so albums that are still moving do not confuse it. */
+    fun place() {
+        val info = grid.layoutInfo; val wide = paper?.size?.width ?: return
+        val y = finger.y - info.beforeContentPadding; val column = (finger.x / wide * info.maxSpan).toInt().coerceIn(0, info.maxSpan - 1)
+        val key = info.visibleItemsInfo.firstOrNull { it.column == column && y >= it.offset.y && y < it.offset.y + it.size.height }?.key as? String ?: return
+        val from = hold.list.indexOfFirst { it.key == hold.entry?.key }; val to = hold.list.indexOfFirst { "a" + it.key == key }
+        if (from >= 0 && to >= 0 && to != from) hold.list = moved(hold.list, from, to, pins)
+    }
+    LaunchedEffect(hold.dragging) { while (hold.dragging) { if (speed != 0f) { grid.scrollBy(speed); place() }; delay(16) } }
+
+    val now by rememberUpdatedState(vm.cards)
+    val gesture = Modifier.pointerInput(Unit) {
+        var from = Offset.Zero
+        holdAndDrag(
+            start = { spot ->
+                from = spot; finger = spot; speed = 0f
+                val here = grid.layoutInfo.visibleItemsInfo.mapTo(HashSet()) { it.key }
+                val root = paper?.localToRoot(spot)
+                val entry = now.firstOrNull { "a" + it.key in here && root != null && places[it.key]?.contains(root) == true }
+                hold.entry == null && entry != null && lift(entry)
+            },
+            drag = { spot ->
+                finger = spot
+                if (!hold.dragging && hold.entry != null && (spot - from).getDistance() > 16.dp.toPx()) { hold.list = now; hold.dragging = true }
+                if (hold.dragging) {
+                    hold.by = spot - from
+                    speed = when { spot.y < 150.dp.toPx() -> -14f; spot.y > size.height - 150.dp.toPx() -> 14f; else -> 0f }
+                    place()
+                }
+            },
+            end = { speed = 0f; if (hold.dragging) { vm.arrangeAlbums(hold.list); hold.clear() } },
+        )
+    }
+    LazyVerticalGrid(
+        GridCells.Adaptive(160.dp), Modifier.fillMaxSize().onGloballyPositioned { paper = it }.then(gesture), grid, space,
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
             Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) { PageTitle("Albums", Modifier.weight(1f)); RoundButton(Glyphs.Plus, "New album", onNew, tint = Paint.brand) }
         }
-        if (vm.favorites.isNotEmpty()) item(key = "favorites") { AlbumCard("Favorites", vm.favorites.first(), vm.favorites.size) { open("favorites") } }
-        items(vm.albums, key = { it.id }) { album -> AlbumCard(album.name, album.cover, album.count) { open(album.id.toString()) } }
-        if (vm.albums.isEmpty() && vm.loaded) item(span = { GridItemSpan(maxLineSpan) }) { EmptyNote(Glyphs.Album, "No albums yet", "Albums show up when you take or save photos.", PaddingValues()) }
+        items(shown, key = { "a" + it.key }) { entry ->
+            val at = shown.indexOf(entry)
+            AlbumCard(
+                entry, Modifier.animateItem().onGloballyPositioned { places[entry.key] = it.boundsInRoot() }, hole = hold.dragging && entry.key == hold.entry?.key,
+                onHold = { lift(entry) },
+                // Dragging needs a finger that can see, so a screen reader gets words for it.
+                actions = listOfNotNull(
+                    if (at != 0 && at != pins) CustomAccessibilityAction("Move earlier") { vm.arrangeAlbums(moved(vm.cards, at, at - 1, pins)); true } else null,
+                    if (at != pins - 1 && at != shown.lastIndex) CustomAccessibilityAction("Move later") { vm.arrangeAlbums(moved(vm.cards, at, at + 1, pins)); true } else null,
+                ),
+            ) { if (hold.entry == null) open(entry.route) }
+        }
+        if (vm.archived.isNotEmpty()) item(key = "archived", span = { GridItemSpan(maxLineSpan) }) { ArchivedRow(vm.archived, onArchived) }
+        if (vm.cards.isEmpty() && vm.archived.isEmpty() && vm.loaded) item(span = { GridItemSpan(maxLineSpan) }) { EmptyNote(Glyphs.Album, "No albums yet", "Albums show up when you take or save photos.", PaddingValues()) }
+    }
+}
+
+/** The way back to archived albums. It stays in sight, so no album seems to be lost. */
+@Composable
+private fun ArchivedRow(albums: List<AlbumEntry>, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Paint.tint).clickable(role = Role.Button, onClick = onClick).heightIn(min = 76.dp).padding(start = 12.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+        Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+            listOf(44.dp, 56.dp, 44.dp).forEachIndexed { i, high ->
+                val item = albums.getOrNull(when (i) { 1 -> 0; 0 -> 1; else -> 2 })
+                Box(Modifier.size(24.dp, high).clip(RoundedCornerShape(8.dp)).background(Paint.onTint.copy(alpha = .16f))) {
+                    if (item != null) AsyncImage(Thumb(item.cover), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text("Archived", color = Paint.onTint, fontSize = 17.sp, fontWeight = Strong)
+            Text(countText(albums.size, "album") + ", still on this phone", color = Paint.onTint, fontSize = 15.sp)
+        }
+        Icon(Glyphs.Next, null, Modifier.size(20.dp), Paint.onTint)
     }
 }
 
 @Composable
-private fun AlbumCard(name: String, cover: Media, count: Int, onClick: () -> Unit) {
-    Column(Modifier.clip(RoundedCornerShape(26.dp)).clickable(role = Role.Button, onClick = onClick)) {
-        AsyncImage(Thumb(cover), null, Modifier.fillMaxWidth().aspectRatio(1.22f).clip(RoundedCornerShape(26.dp)).background(Paint.tint), contentScale = ContentScale.Crop)
-        Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 8.dp, top = 8.dp, bottom = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            Text(name, Modifier.weight(1f), Paint.text, fontSize = 16.sp, fontWeight = Strong, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("%,d".format(count), color = Paint.soft, fontSize = 14.sp)
+private fun ArchivedPage(vm: Model, padding: PaddingValues, hold: AlbumHold, open: (String) -> Unit, back: () -> Unit) {
+    val space = PaddingValues(start = AlbumSpace, end = AlbumSpace, top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding())
+    val places = remember { HashMap<String, Rect>() }
+    val feel = LocalHapticFeedback.current
+    if (vm.archived.isEmpty() && vm.loaded) LaunchedEffect(Unit) { back() }
+    LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), contentPadding = space, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) { RoundButton(Glyphs.Back, "Back to Albums", back); PageTitle("Archived", Modifier.padding(start = 4.dp)) }
+                Text("These albums stay out of Photos, Videos, Albums and your widgets. Nothing was moved or deleted, and search still finds them.", Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp), Paint.soft, fontSize = 16.sp, lineHeight = 23.sp)
+            }
+        }
+        items(vm.archived, key = { "a" + it.key }) { entry ->
+            AlbumCard(entry, Modifier.animateItem().onGloballyPositioned { places[entry.key] = it.boundsInRoot() }, onHold = {
+                val at = places[entry.key]
+                if (at != null) { hold.clear(); hold.bounds = at; hold.entry = entry; feel.performHapticFeedback(HapticFeedbackType.LongPress) }
+                at != null
+            }, press = true) { open(entry.route) }
+        }
+    }
+}
+
+/** With [press], the card itself listens for a long press. On the Albums page the whole grid does, because it also drags. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AlbumCard(entry: AlbumEntry, modifier: Modifier, hole: Boolean = false, press: Boolean = false, onHold: () -> Boolean, actions: List<CustomAccessibilityAction> = emptyList(), onClick: () -> Unit) {
+    val shape = RoundedCornerShape(26.dp)
+    if (hole) {
+        val color = Paint.brand
+        Column(modifier) {
+            Box(Modifier.fillMaxWidth().aspectRatio(1.22f).background(Paint.tint, shape).drawBehind {
+                val line = 2.dp.toPx()
+                drawRoundRect(color, Offset(line / 2, line / 2), Size(size.width - line, size.height - line), CornerRadius(26.dp.toPx()), Stroke(line, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))))
+            })
+            Box(Modifier.height(32.dp))
+        }
+        return
+    }
+    Column(
+        modifier.clip(shape)
+            .then(if (press) Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "What you can do", onLongClick = { onHold() }, onClick = onClick) else Modifier.clickable(role = Role.Button, onClick = onClick))
+            .semantics { if (!press) onLongClick("What you can do") { onHold() }; if (actions.isNotEmpty()) customActions = actions },
+    ) {
+        Box {
+            AsyncImage(Thumb(entry.cover), null, Modifier.fillMaxWidth().aspectRatio(1.22f).clip(shape).background(Paint.tint), contentScale = ContentScale.Crop)
+            if (entry.pinned) Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(34.dp).clip(RoundedCornerShape(17.dp)).background(Paint.bar), Alignment.Center) { Icon(Glyphs.Pin, "Pinned", Modifier.size(18.dp), Paint.brand) }
+        }
+        AlbumName(entry.name, entry.count)
+    }
+}
+
+/** Every photo of one album, to choose the one that stands for it. */
+@Composable
+fun CoverPage(vm: Model, route: String, back: () -> Unit) {
+    val entry = vm.cards.firstOrNull { it.route == route }
+    val shelf = rememberShelf(vm, "cover:$route", vm.all, vm.favorites) { itemsOf(vm, "album:$route") }
+    if (entry == null) { if (vm.loaded) LaunchedEffect(Unit) { back() }; return }
+    val deeds = GridDeeds(open = { vm.cover(entry, it); back() }, picked = emptySet(), choosing = false, onPick = {})
+    Box(Modifier.fillMaxSize().background(Paint.canvas)) {
+        if (shelf != null) MediaGrid(shelf, vm.zone, deeds, screenSpace(top = 84.dp, bottom = 24.dp))
+        Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Paint.canvas).statusBarsPadding().padding(start = 8.dp, end = 20.dp, top = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundButton(Glyphs.Close, "Cancel", back)
+            Column(Modifier.padding(start = 6.dp)) {
+                Text("Cover for " + entry.name, Modifier.semantics { heading() }, Paint.text, fontSize = 19.sp, fontWeight = Strong, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Tap the photo that should stand for this album.", color = Paint.soft, fontSize = 14.sp)
+            }
         }
     }
 }
@@ -418,9 +617,6 @@ fun NameDialog(onClose: () -> Unit, onDone: (String) -> Unit) {
     )
 }
 
-/** Android only lets photos and videos live in these places. */
-fun canHold(folder: String): Boolean = folder.startsWith("DCIM/") || folder.startsWith("Pictures/")
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlbumSheet(vm: Model, items: List<Media>, onClose: () -> Unit) {
@@ -488,7 +684,7 @@ fun ViewerFor(vm: Model, part: List<String>, go: (String) -> Unit, back: () -> U
 @Composable
 fun PlayFor(vm: Model, part: List<String>, back: () -> Unit) {
     val id = part.getOrNull(1)?.toLongOrNull()
-    val item = vm.videos.firstOrNull { it.id == id }
+    val item = remember(vm.all, id) { vm.all.firstOrNull { it.video && it.id == id } }
     if (item == null) { if (vm.loaded) LaunchedEffect(Unit) { back() }; return }
     val share = rememberShare(vm)
     PlayerPage(

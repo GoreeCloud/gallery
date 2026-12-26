@@ -95,7 +95,7 @@ fun SettingsPage(name: String, vm: Model, go: (String) -> Unit, onBack: () -> Un
             }
         }
         "albums" -> Page("Albums in Photos", onBack) {
-            Body("Albums that are off stay in Albums. Nothing is moved or deleted.")
+            Body("Albums that are off stay in Albums. Nothing is moved or deleted." + if (vm.archived.isEmpty()) "" else " Archived albums are not in this list.")
             if (vm.albums.isEmpty()) Body("There are no albums that Gallery can see.")
             Group(null) {
                 vm.albums.forEach { album ->
@@ -333,6 +333,8 @@ private val HELP = listOf(
     "Where did my videos go?" to "They are in Videos. To see them between your photos too, turn on Show videos in Photos in Settings.",
     "What does Trash do?" to "Deleted photos and videos wait in Trash. Android removes each one for good when its days run out, usually after 30 days. Until then you can restore it.",
     "Does Gallery change my files?" to "Only when you move them to an album, to Trash or out of Trash, and Android asks you first. Favorites are kept in Gallery, not in your files.",
+    "What can I do with an album?" to "Press and hold it in Albums. You can pin, share, rename, archive or delete it, give it another cover, or move its photos. Keep holding and drag to put it in another place.",
+    "Where is an archived album?" to "At the end of Albums, under Archived. It stays out of Photos, Videos, Albums and widgets, but nothing was moved or deleted. Press and hold it there to bring it back.",
     "How do I add a widget?" to "Press and hold an empty place on your home screen, choose Widgets, then Gallery. To change one later, press and hold it.",
     "Why is my widget covered?" to "Other people can see your home screen, so a new widget shows no photos until you tap it. After a minute or two it covers itself again. You can choose Always show photos when you add or change it.",
     "Can Gallery go online?" to "No. It does not have Android’s internet permission. Pages on GitHub open in your browser.",
@@ -340,7 +342,7 @@ private val HELP = listOf(
 )
 
 private val FIXES = listOf(
-    "Photos are missing" to "Open Settings, then Albums in Photos, and turn on the album. If it is not there, open Privacy and access and allow all photos.",
+    "Photos are missing" to "Open Settings, then Albums in Photos, and turn on the album. Look under Archived at the end of Albums too. If it is not there, open Privacy and access and allow all photos.",
     "A photo has the wrong date" to "Gallery uses the date inside the photo. If there is none, it uses the date in the file name, and then the date of the file, which can change when a file is copied. Fixing dates is planned.",
     "A video or photo does not open" to "The file may be damaged, or your phone may not know this kind of file. Gallery does not change it. Try the same file in another app.",
     "Trash is empty, but I deleted something" to "Some apps delete right away and do not use Trash. Those photos can’t be restored here.",
@@ -348,6 +350,7 @@ private val FIXES = listOf(
 )
 
 private val NEWS = listOf(
+    "0.3.0" to "Press and hold an album to pin, share, rename, archive, move or delete it. Keep holding and drag to put it in another place.",
     "0.2.0" to "Three widgets for your home screen: On This Day, Album Frame and Favorites. A new widget stays covered until you tap it.",
     "0.1.1" to "Large libraries stay quick. Moving thousands of photos works in parts. A favorite stays a favorite in a new album. Very large text fits on every page.",
     "0.1.0" to "The first version. Photos by date, Videos, Albums and Trash. Search by name, album and date. A photo viewer, a video player with single steps, favorites, choosing several, and choosing photos for other apps.")

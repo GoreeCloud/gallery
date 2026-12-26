@@ -14,6 +14,7 @@ It is free and open source, and it needs no account. There are no ads, trackers 
 - A date handle that jumps to any month
 - A photo viewer with zoom and details, and a video player with single steps
 - Choosing several photos, favorites, and moving to an album or to Trash
+- Press and hold an album to pin, share, rename, archive, move or delete it, or drag it to another place
 - Choosing photos for other apps
 - Three home screen widgets: On This Day, Album Frame and Favorites. A new one stays covered until you tap it
 - Setup in three steps, three short tips, light and dark
@@ -68,6 +69,6 @@ python3 ci/check_apk.py "$ANDROID_HOME/build-tools/36.0.0/aapt2" app/build/outpu
 | Document control | Value |
 | --- | --- |
 | Status | In development |
-| Internal document revision | rev.4 |
+| Internal document revision | rev.5 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-26T08:39:41+00:00 |
+| Last edited | 2026-12-26T11:36:36+00:00 |

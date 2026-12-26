@@ -200,4 +200,45 @@ class RulesTest {
         assertEquals(listOf(1, 2, 3, 3, 5, 5), (1..6).map { tileCount(Form.Wide, it) })
         assertEquals(listOf(1, 2, 3, 3, 3, 6), (1..6).map { tileCount(Form.Tall, it) })
     }
+
+    @Test fun albumsKeepTheirOrder() {
+        val keys = listOf("favorites", "a/", "b/", "c/", "d/")
+        assertEquals(keys, orderOf(keys, emptySet(), emptyList()))
+        assertEquals(listOf("c/", "a/", "favorites", "b/", "d/"), orderOf(keys, linkedSetOf("c/", "a/", "gone/"), emptyList()))
+        // A new album shows up above the ones that were dragged into an order.
+        assertEquals(listOf("favorites", "d/", "b/", "a/", "c/"), orderOf(keys, emptySet(), listOf("d/", "b/", "a/", "c/")))
+    }
+
+    @Test fun pinnedAlbumsStayFirst() {
+        val list = listOf("p1", "p2", "a", "b", "c")
+        assertEquals(listOf("p1", "p2", "b", "c", "a"), moved(list, 2, 4, 2))
+        assertEquals(listOf("p1", "p2", "c", "a", "b"), moved(list, 4, 0, 2))
+        assertEquals(listOf("p2", "p1", "a", "b", "c"), moved(list, 0, 4, 2))
+        assertEquals(listOf("a"), moved(listOf("a"), 0, 3, 0))
+        val after = afterDrag(Choices(pinned = linkedSetOf("p1", "p2", "away/"), albumOrder = listOf("card/", "a")), listOf("p2", "p1", "c", "a"))
+        assertEquals(listOf("p2", "p1", "away/"), after.pinned.toList()); assertEquals(listOf("c", "a", "card/"), after.albumOrder)
+    }
+
+    @Test fun someAlbumsKeepTheirName() {
+        assertEquals("The camera app needs it", nameLock("DCIM/Camera/")); assertEquals("Android needs it", nameLock("Pictures/Screenshots/")); assertEquals("Android needs it", nameLock("DCIM/Screenshots/"))
+        for (folder in listOf("Download/", "Download/Bills/", "Pictures/", "Android/media/com.example/Images/")) assertEquals("Android doesn’t allow it here", nameLock(folder))
+        assertNull(nameLock("Pictures/Lakeshore/")); assertNull(nameLock("DCIM/Trips/Lake/"))
+        assertEquals("Pictures/New/", folderFor("Pictures/Lakeshore/", "New")); assertEquals("DCIM/Trips/New/", folderFor("DCIM/Trips/Lake/", "New"))
+    }
+
+    @Test fun aNewNameTakesEverythingAlong() {
+        val old = "Pictures/Lake/"; val new = "Pictures/Sea/"
+        val before = Choices(hiddenAlbums = setOf(old, "x/"), pinned = linkedSetOf("y/", old), albumOrder = listOf("x/", old), covers = mapOf(old to old + "1.jpg", "x/" to "x/2.jpg"), favorites = linkedSetOf("x/2.jpg", old + "1.jpg"))
+        val after = carried(before, old, new, mapOf(old + "1.jpg" to new + "1.jpg"))
+        assertEquals(setOf(new, "x/"), after.hiddenAlbums); assertEquals(listOf("y/", new), after.pinned.toList()); assertEquals(listOf("x/", new), after.albumOrder)
+        assertEquals(mapOf(new to new + "1.jpg", "x/" to "x/2.jpg"), after.covers); assertEquals(listOf("x/2.jpg", new + "1.jpg"), after.favorites.toList())
+    }
+
+    @Test fun albumChoicesFitInTheSettingsFile() {
+        val mine = Choices(archived = setOf("a/"), pinned = linkedSetOf("c/", "b/"), albumOrder = listOf("d/", "a/"), covers = mapOf("c/" to "c/1.jpg"))
+        assertEquals(mine, Choices().withFile(mine.toFile()))
+        // An older file says nothing about albums, so nothing is lost.
+        val older = """{"app":"${Choices.FILE_KIND}","format":1,"look":"Dark"}"""
+        assertEquals(mine.pinned, mine.withFile(older).pinned); assertEquals(mine.covers, mine.withFile(older).covers)
+    }
 }

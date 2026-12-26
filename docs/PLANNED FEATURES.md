@@ -16,7 +16,7 @@ Everything here is planned and not built.
 | Area | Features |
 | --- | --- |
 | Photos and Videos | Timelines by day, month and year, fast date scrolling, favorites. Photos shows only photos and Videos only videos. A setting shows both in Photos |
-| Albums | Device folders and own albums, hidden folders, own order, and sorting for each album |
+| Albums | Built: device folders and own albums, hidden and archived folders, and own order. Planned: sorting for each album, and choosing several albums |
 | Viewer | Smooth zoom, HDR, motion photos, panoramas, GIF, RAW previews, and video speed and frame controls |
 | Editor | Crop, rotate, straighten, light, color, markup and blur. Saves a copy unless the person chooses otherwise |
 | Organizing | Tags, ratings, batch rename, SD card and USB storage |
@@ -37,6 +37,6 @@ Everything here is planned and not built.
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.2 |
+| Internal document revision | rev.3 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-26T08:39:41+00:00 |
+| Last edited | 2026-12-26T11:36:36+00:00 |
