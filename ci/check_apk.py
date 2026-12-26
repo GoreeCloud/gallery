@@ -36,6 +36,7 @@ def problems(tree: str) -> list[str]:
     found += [f"Permission that Gallery must not have: {name}" for name in sorted(asked - ALLOWED)]
     if P + "READ_MEDIA_IMAGES" not in asked:
         found.append("The permission to show photos is missing")
+    widgets = 0
     for kind, a in parts:
         name = a.get("name", "")
         if kind in ("activity", "activity-alias", "service", "receiver", "provider") and a.get("exported") == "true":
@@ -43,10 +44,14 @@ def problems(tree: str) -> list[str]:
                 found.append(f"Other apps can open {name}")
             elif a.get("permission") != OPEN_TO_OTHERS[name]:
                 found.append(f"The protection of {name} changed")
+        if kind == "meta-data" and name == "android.appwidget.provider":
+            widgets += 1
         if kind == "queries":
             found.append("Gallery must not look for other apps")
         if kind == "application" and a.get("usesCleartextTraffic") != "false":
             found.append("Plain web traffic is not switched off")
+    if not 1 <= widgets <= 5:
+        found.append(f"An app has one to five widgets, not {widgets}")
     return found
 
 

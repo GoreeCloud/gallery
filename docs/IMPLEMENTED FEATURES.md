@@ -1,6 +1,6 @@
 # Implemented features
 
-Version 0.1.1-dev, in development. There is no release.
+Version 0.2.0-dev, in development. There is no release.
 
 | Feature | How it is tested | Known limits |
 | --- | --- | --- |
@@ -14,6 +14,9 @@ Version 0.1.1-dev, in development. There is no release.
 | Choosing several, with sliding | Walk-through, sliding is not tested automatically | |
 | Choosing photos for other apps | Unit tests, walk-through | |
 | Sharing without the place | Test that reads the shared view | Android 11 can't remove it, so Gallery warns first |
+| Widgets: On This Day, Album Frame and Favorites, each in three sizes | Unit tests, and a walk-through on a small test home screen: every size and state, light and dark, very large text, no access | Shows photos, not videos. Not tried with a screen reader by a person |
+| Covering a widget until a tap, and again afterwards | A test waits for it | Android decides the exact moment, between one and two minutes |
+| A photo that was deleted leaves the widget | A test deletes one outside of Gallery | It takes a few seconds, longer while the phone sleeps |
 | Setup in three steps, three tips, light and dark | Walk-through | English only |
 | Settings, support, bug report, About | Walk-through | Frosted glass is not built |
 | All photos, only some, or none | Walk-through of each | |
@@ -24,6 +27,6 @@ Version 0.1.1-dev, in development. There is no release.
 | Document control | Value |
 | --- | --- |
 | Status | In development |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.4 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T22:48:06+00:00 |
+| Last edited | 2026-12-26T08:39:41+00:00 |

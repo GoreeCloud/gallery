@@ -160,7 +160,7 @@ class Model(app: Application) : AndroidViewModel(app) {
         // A favorite stays a favorite in its new place.
         val marks = choices.favorites
         val changed = moved.filterKeys { it.mark in marks }
-        if (changed.isNotEmpty()) store.change { c -> c.copy(favorites = c.favorites - changed.keys.map { it.mark }.toSet() + changed.values) }
+        if (changed.isNotEmpty()) store.change { c -> c.copy(favorites = renamed(c.favorites, changed.entries.associate { it.key.mark to it.value })) }
         moved.size
     }) { done, all -> amount(done, all, "Moved", "to $name") }
 

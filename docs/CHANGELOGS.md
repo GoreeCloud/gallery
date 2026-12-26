@@ -2,6 +2,12 @@
 
 There is no release.
 
+## Unreleased, 0.2.0-dev
+- Three home screen widgets: On This Day, Album Frame and Favorites, in three sizes, light and dark.
+- A new widget shows the picture from the icon until it is tapped, and covers itself again. It can also show photos always.
+- Favorites remember the order in which the hearts were given.
+- The check on every finished APK refuses an app with no widget or more than five.
+
 ## Unreleased, 0.1.1-dev
 - Large libraries: sorting happens in the background, and a freeze of several seconds with 50,000 photos is gone.
 - Selecting everything and moving thousands of photos works in parts, and says honestly when only a part was moved.
@@ -21,6 +27,6 @@ There is no release.
 | Document control | Value |
 | --- | --- |
 | Status | In development |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.4 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T22:48:06+00:00 |
+| Last edited | 2026-12-26T08:39:41+00:00 |

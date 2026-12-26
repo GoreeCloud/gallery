@@ -31,7 +31,16 @@ class LargeJobTest : Stage() {
     }
 
     /** Two questions follow each other here and look the same, so each gets exactly one tap. */
-    private fun once(words: String) { val button = By.text(Pattern.compile("(?i)$words")); find(button); Thread.sleep(2000); find(button).click(); Thread.sleep(1000) }
+    private fun once(words: String) {
+        val button = By.text(Pattern.compile("(?i)$words"))
+        val refused = By.textStartsWith("Android could not do this")
+        look(100) { true.takeIf { device.hasObject(button) || device.hasObject(refused) } }
+        if (device.hasObject(refused)) { shot("missing"); throw AssertionError("Android refused to ask: $words") }
+        find(button); Thread.sleep(2000)
+        val still = look(5) { device.findObject(button) }
+        if (still == null) { shot("missing"); throw AssertionError("Android's question closed by itself before the answer: $words") }
+        still.click(); Thread.sleep(1000)
+    }
 
     @Test fun restoringMoreThanOneQuestionHolds() {
         open(); tap("Choose only some photos"); tap("Continue"); find(By.text("Show me three short tips")).click(); tap("Open my photos")

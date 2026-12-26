@@ -1,0 +1,16 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"
+    android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:clipToOutline="true" tools:targetApi="31">
+    <ImageView android:id="@+id/picture" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:importantForAccessibility="no" />
+    <FrameLayout android:id="@+id/words_space" android:layout_width="match_parent" android:layout_height="match_parent">
+        <TextView android:id="@+id/words" style="@style/WidgetWords" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="bottom|start"
+            android:layout_marginStart="11dp" android:layout_marginBottom="9dp" android:maxLines="2" android:shadowColor="#80000000" android:shadowRadius="6" android:textColor="#FFFFFF" android:textFontWeight="700" android:textSize="17sp" android:visibility="gone" />
+    </FrameLayout>
+    <LinearLayout android:id="@+id/pill" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginStart="6dp" android:layout_marginEnd="6dp" android:layout_marginBottom="8dp" android:minHeight="38dp" android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="4dp" android:paddingBottom="4dp"
+        android:background="@drawable/w_pill" android:elevation="4dp" android:gravity="center" android:orientation="horizontal" android:visibility="gone">
+        <ImageView android:id="@+id/pill_icon" android:layout_width="18dp" android:layout_height="18dp" android:layout_marginEnd="8dp" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/pill_words" style="@style/WidgetWords" android:gravity="center" android:maxLines="2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/w_text" android:textSize="14sp" />
+    </LinearLayout>
+</FrameLayout>

@@ -1,6 +1,6 @@
 # Roadmap
 
-The first version of stage 1 is built. Its speed on a real phone and its last checks are open. There are no dates. A stage starts when the one before it is done.
+The first version of stage 1 is built. Its speed on a real phone and its last checks are open. The three widgets of stage 5 are built early. There are no dates. A stage starts when the one before it is done.
 
 | Stage | Result | Done when |
 | --- | --- | --- |
@@ -9,7 +9,7 @@ The first version of stage 1 is built. Its speed on a real phone and its last ch
 | 2. Keep it safe | Safe Move, Date Repair, SD card, USB and batch tools | No photo is lost in 1,000 interrupted moves |
 | 3. Share and edit | Clean Share, editor, private album and Hand-Over | An independent tool finds no removed detail in shared copies |
 | 4. Find anything | Private Search add-on and Space Review | The right photo is in the first 12 results for 8 of 10 test searches |
-| 5. Daily use | Widgets, places, tablets, foldables and full accessibility | Every release gate passes |
+| 5. Daily use | Places, tablets, foldables and full accessibility | Every release gate passes |
 
 ## Release gates
 Gallery is not called stable before all of these pass.
@@ -28,6 +28,6 @@ Gallery is not called stable before all of these pass.
 | Document control | Value |
 | --- | --- |
 | Status | In development |
-| Internal document revision | rev.2 |
+| Internal document revision | rev.3 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T20:32:16+00:00 |
+| Last edited | 2026-12-26T08:39:41+00:00 |

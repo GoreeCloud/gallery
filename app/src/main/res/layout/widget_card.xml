@@ -1,0 +1,20 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"
+    android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:clipToOutline="true" tools:targetApi="31" android:background="@drawable/w_card">
+    <ImageView android:id="@+id/picture" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_margin="8dp" android:scaleType="fitXY" android:importantForAccessibility="no" />
+    <FrameLayout android:id="@+id/chip_space" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+        <TextView android:id="@+id/chip" style="@style/WidgetWords" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="bottom|start" android:background="@drawable/w_chip"
+            android:paddingStart="11dp" android:paddingEnd="11dp" android:paddingTop="4dp" android:paddingBottom="4dp" android:textColor="#FFFFFF" android:textSize="14sp" />
+    </FrameLayout>
+    <FrameLayout android:id="@+id/corner" android:layout_width="60dp" android:layout_height="60dp" android:layout_gravity="bottom|end" android:background="@drawable/w_corner" android:visibility="gone">
+        <ImageButton android:id="@+id/next" android:layout_width="48dp" android:layout_height="48dp" android:layout_gravity="center" android:background="@drawable/w_round" android:contentDescription="@string/widget_next_photo" android:src="@drawable/w_next" />
+    </FrameLayout>
+    <ImageView android:id="@+id/heart" android:layout_width="34dp" android:layout_height="34dp" android:layout_gravity="bottom|end" android:layout_margin="6dp" android:background="@drawable/w_badge" android:importantForAccessibility="no" android:padding="8dp" android:src="@drawable/w_heart" android:visibility="gone" />
+    <LinearLayout android:id="@+id/pill" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginStart="6dp" android:layout_marginEnd="6dp" android:layout_marginBottom="18dp" android:minHeight="38dp" android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="4dp" android:paddingBottom="4dp"
+        android:background="@drawable/w_pill" android:elevation="4dp" android:gravity="center" android:orientation="horizontal" android:visibility="gone">
+        <ImageView android:id="@+id/pill_icon" android:layout_width="18dp" android:layout_height="18dp" android:layout_marginEnd="8dp" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/pill_words" style="@style/WidgetWords" android:gravity="center" android:maxLines="2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/w_text" android:textSize="14sp" />
+    </LinearLayout>
+</FrameLayout>

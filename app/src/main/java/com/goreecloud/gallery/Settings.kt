@@ -333,6 +333,8 @@ private val HELP = listOf(
     "Where did my videos go?" to "They are in Videos. To see them between your photos too, turn on Show videos in Photos in Settings.",
     "What does Trash do?" to "Deleted photos and videos wait in Trash. Android removes each one for good when its days run out, usually after 30 days. Until then you can restore it.",
     "Does Gallery change my files?" to "Only when you move them to an album, to Trash or out of Trash, and Android asks you first. Favorites are kept in Gallery, not in your files.",
+    "How do I add a widget?" to "Press and hold an empty place on your home screen, choose Widgets, then Gallery. To change one later, press and hold it.",
+    "Why is my widget covered?" to "Other people can see your home screen, so a new widget shows no photos until you tap it. After a minute or two it covers itself again. You can choose Always show photos when you add or change it.",
     "Can Gallery go online?" to "No. It does not have Android’s internet permission. Pages on GitHub open in your browser.",
     "Do photos I share show where I was?" to "On Android 12 and newer, the other app gets a view of your photo without the place in it. Android 11 can’t do that, so Gallery warns you there. The date and the phone model can still be in the file.",
 )
@@ -346,12 +348,13 @@ private val FIXES = listOf(
 )
 
 private val NEWS = listOf(
+    "0.2.0" to "Three widgets for your home screen: On This Day, Album Frame and Favorites. A new widget stays covered until you tap it.",
     "0.1.1" to "Large libraries stay quick. Moving thousands of photos works in parts. A favorite stays a favorite in a new album. Very large text fits on every page.",
     "0.1.0" to "The first version. Photos by date, Videos, Albums and Trash. Search by name, album and date. A photo viewer, a video player with single steps, favorites, choosing several, and choosing photos for other apps.")
 
 private val KNOWN = listOf(
     "This is a development version" to "Test it before you trust it with something important. It has not been tested on many phones.",
-    "Not built yet" to "Editing, moving to an SD card with a check, choosing what details leave with a photo, Private Search, home screen widgets and the frosted glass look.",
+    "Not built yet" to "Editing, moving to an SD card with a check, choosing what details leave with a photo, Private Search and the frosted glass look.",
     "Search looks at names, albums and dates" to "It does not know what is in a photo yet.",
     "English only" to "Other languages come later.",
 )

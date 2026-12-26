@@ -20,6 +20,7 @@ data class Choices(
     val hiddenAlbums: Set<String> = emptySet(),
     val repeatVideos: Boolean = false,
     val soundOn: Boolean = true,
+    /** In the order in which the hearts were given. */
     val favorites: Set<String> = emptySet(),
 ) {
     fun toFile(): String = JSONObject()
@@ -27,7 +28,7 @@ data class Choices(
         .put("look", look.name).put("videosInPhotos", videosInPhotos)
         .put("repeatVideos", repeatVideos).put("soundOn", soundOn)
         .put("hiddenAlbums", JSONArray(hiddenAlbums.sorted()))
-        .put("favorites", JSONArray(favorites.sorted()))
+        .put("favorites", JSONArray(favorites.toList()))
         .toString(2)
 
     /** Takes over settings from a file. Throws when the file is not one of ours. */
@@ -47,8 +48,11 @@ data class Choices(
     companion object { const val FILE_KIND = "goreecloud-gallery-settings" }
 }
 
+/** A favorite that got a new place keeps its turn in the order. */
+fun renamed(favorites: Set<String>, moved: Map<String, String>): Set<String> = favorites.mapTo(LinkedHashSet()) { moved[it] ?: it }
+
 private fun JSONArray?.strings(): Set<String> =
-    if (this == null) emptySet() else (0 until length()).mapTo(HashSet()) { getString(it) }
+    if (this == null) emptySet() else (0 until length()).mapTo(LinkedHashSet()) { getString(it) }
 
 class ChoiceStore(context: Context) {
     private val saved: SharedPreferences = context.getSharedPreferences("choices", Context.MODE_PRIVATE)
@@ -62,7 +66,7 @@ class ChoiceStore(context: Context) {
             .putBoolean("setupDone", now.setupDone).putInt("tip", now.tip).putString("look", now.look.name)
             .putBoolean("videosInPhotos", now.videosInPhotos).putStringSet("hiddenAlbums", now.hiddenAlbums)
             .putBoolean("repeatVideos", now.repeatVideos).putBoolean("soundOn", now.soundOn)
-            .putStringSet("favorites", now.favorites)
+            .putString("hearts", JSONArray(now.favorites.toList()).toString()).remove("favorites")
             .apply()
     }
 
@@ -74,6 +78,8 @@ class ChoiceStore(context: Context) {
         hiddenAlbums = saved.getStringSet("hiddenAlbums", null)?.toSet() ?: emptySet(),
         repeatVideos = saved.getBoolean("repeatVideos", false),
         soundOn = saved.getBoolean("soundOn", true),
-        favorites = saved.getStringSet("favorites", null)?.toSet() ?: emptySet(),
+        // Before 0.2.0 the hearts were kept without an order.
+        favorites = saved.getString("hearts", null)?.let { text -> runCatching { JSONArray(text).strings() }.getOrNull() }
+            ?: saved.getStringSet("favorites", null)?.toSet() ?: emptySet(),
     )
 }

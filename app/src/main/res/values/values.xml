@@ -6,4 +6,28 @@
         <item name="android:windowBackground">@color/window</item>
     </style>
     <color name="window">#F7F7F7</color>
+    <!-- Widgets are drawn by the home screen, so they take their colors from here and not from the app's theme. -->
+    <color name="w_card">#FFFFFF</color>
+    <color name="w_text">#202020</color>
+    <color name="w_soft">#525252</color>
+    <color name="w_brand">#5146C8</color>
+    <color name="w_tint">#E8E5FF</color>
+    <color name="w_ontint">#30266F</color>
+    <style name="WidgetWords">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textFontWeight">650</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+    <string name="widget_day">On This Day</string>
+    <string name="widget_day_about">This day in earlier years</string>
+    <string name="widget_frame">Album Frame</string>
+    <string name="widget_frame_about">One album, a photo each day</string>
+    <string name="widget_favorites">Favorites</string>
+    <string name="widget_favorites_about">The photos you gave a heart</string>
+    <string name="widget_favorite">Favorite photo</string>
+    <string name="widget_next_photo">Next photo</string>
+    <string name="widget_next_year">Another year</string>
+    <string name="widget_wait">Getting your photos</string>
 </resources>

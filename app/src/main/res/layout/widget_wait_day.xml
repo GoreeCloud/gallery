@@ -1,0 +1,15 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"
+    android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:clipToOutline="true" tools:targetApi="31">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:baselineAligned="false" android:orientation="horizontal">
+        <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/w_empty" android:layout_marginTop="10dp" android:layout_marginBottom="10dp" />
+        <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/w_empty" android:layout_marginStart="8dp" android:layout_marginEnd="8dp" />
+        <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/w_empty" android:layout_marginTop="10dp" android:layout_marginBottom="10dp" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/pill" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginStart="6dp" android:layout_marginEnd="6dp" android:layout_marginBottom="8dp" android:minHeight="38dp" android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="4dp" android:paddingBottom="4dp"
+        android:background="@drawable/w_pill" android:elevation="4dp" android:gravity="center" android:orientation="horizontal">
+        <TextView android:id="@+id/pill_words" style="@style/WidgetWords" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/w_text" android:text="@string/widget_wait" android:textSize="14sp" />
+    </LinearLayout>
+</FrameLayout>

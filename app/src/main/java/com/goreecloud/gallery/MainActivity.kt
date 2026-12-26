@@ -49,8 +49,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) asked = Widgets.routeIn(intent)
         setContent { Root() }
     }
+
+    /** The page that a widget asks for. */
+    private var asked by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); asked = Widgets.routeIn(intent) }
+
+    /** The home screen comes next, so the widgets have to know what changed here. */
+    override fun onStop() { super.onStop(); Widgets.refreshSoon(this) }
 
     @androidx.compose.runtime.Composable
     private fun Root() {
@@ -86,6 +95,9 @@ class MainActivity : ComponentActivity() {
                     val pages = rememberSaveableStateHolder()
                     fun go(route: String) { stack += route }
                     fun back() { if (stack.size > 1) { pages.removeState(stack.last()); stack.removeAt(stack.lastIndex) } }
+                    LaunchedEffect(asked) {
+                        asked?.let { route -> stack.toSet().forEach { pages.removeState(it) }; vm.picked = emptyList(); stack.clear(); stack += if (route == "album|favorites") "Albums" else "Photos"; stack += route; asked = null }
+                    }
                     BackHandler(stack.size > 1 || top != "Photos") { if (stack.size > 1) back() else stack[0] = "Photos" }
                     pages.SaveableStateProvider(top) {
                         val part = top.split('|')

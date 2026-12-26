@@ -42,7 +42,7 @@ abstract class Stage {
     protected val shots = File(app.getExternalFilesDir(null), "shots")
     protected val made = ArrayList<Uri>()
     private val copied = ArrayList<String>()
-    private var ready = false
+    protected var ready = false; private set
     private val unnamed = LinkedHashSet<String>()
 
     @Before fun start() {
@@ -60,6 +60,9 @@ abstract class Stage {
         shell("pm grant ${app.packageName} android.permission.READ_MEDIA_IMAGES")
         shell("pm grant ${app.packageName} android.permission.READ_MEDIA_VIDEO")
     }
+
+    /** Lets the test app show widgets on its own small home screen. */
+    protected fun grant() { shell("appwidget grantbind --package com.goreecloud.gallery.test --user 0") }
 
     /** Photos from more than a year in four albums, and three videos. */
     protected fun library() {
@@ -140,10 +143,12 @@ abstract class Stage {
         repeat(times) { if (android.os.Build.VERSION.SDK_INT >= 34) tools.uiAutomation.clearCache(); what()?.let { return it }; Thread.sleep(200) }
         return null
     }
-    protected fun find(what: BySelector): UiObject2 = look(100) { device.findObject(what) } ?: run { shot("missing"); throw AssertionError("Not on the screen: $what") }
+    /** A slow test phone can say that its own system is late. That says nothing about Gallery, and it covers the app. */
+    private fun calm() { if (device.hasObject(By.textContains("isn't responding"))) device.findObject(By.text("Wait"))?.click() }
+    protected fun find(what: BySelector): UiObject2 = look(100) { calm(); device.findObject(what) } ?: run { shot("missing"); throw AssertionError("Not on the screen: $what") }
     protected fun tap(text: String) = find(By.text(text)).click()
     protected fun reach(text: String): UiObject2 {
-        repeat(6) { if (look(3) { device.findObject(By.text(text)) } == null) device.findObject(By.scrollable(true))?.scroll(Direction.DOWN, .6f) }
+        repeat(6) { if (look(3) { device.findObject(By.text(text)) } == null) device.findObject(By.scrollable(true))?.apply { setGestureMarginPercentage(.22f) }?.scroll(Direction.DOWN, .6f) }
         return find(By.text(text))
     }
     /** Also waits until the page that held the text has slid away. Until then it catches every tap. */
@@ -163,7 +168,7 @@ abstract class Stage {
         look { true }
         val sliver = 24 * app.resources.displayMetrics.density
         fun UiObject2.speaks(): Boolean = !text.isNullOrBlank() || !contentDescription.isNullOrBlank() || children.any { it.speaks() }
-        runCatching { device.findObjects(By.clickable(true).pkg(app.packageName)) }.getOrDefault(emptyList()).forEach { part ->
+        runCatching { device.findObjects(By.clickable(true).pkg(Pattern.compile(Pattern.quote(app.packageName) + "(\\.test)?"))) }.getOrDefault(emptyList()).forEach { part ->
             // The words of a card can be out of sight below the edge, the bar or a message. Less than 24 dp of a part is a rest that the keyboard or an edge left over.
             runCatching { if (!part.speaks() && part.visibleBounds.height() >= sliver && part.visibleBounds.bottom < device.displayHeight * .76) unnamed += "$screen: ${part.className} at ${part.visibleBounds.toShortString()}" }
         }

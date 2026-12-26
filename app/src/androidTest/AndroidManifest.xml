@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- A made-up home screen. It belongs to the test app and is never part of Gallery. -->
+        <activity android:name="com.goreecloud.gallery.test.HostActivity" android:exported="true" android:launchMode="singleTop" android:theme="@android:style/Theme.Material.NoActionBar" />
+    </application>
+</manifest>

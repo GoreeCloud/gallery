@@ -24,7 +24,7 @@ Everything here is planned and not built.
 | Private album | Encrypted on the phone, opened with the screen lock, with an encrypted export |
 | Places | A map drawn from country and city outlines inside the app |
 | Other apps | Default photo viewer, photo picker for other apps, wallpaper, print and slideshow |
-| Widgets | On This Day, Album Frame and Favorites. Private photos never appear |
+| Widgets | Built: On This Day, Album Frame and Favorites. Photos in the planned private album never appear in them |
 | Settings | Grouped and searchable, with support center, FAQ, feedback, GitHub link, version, About, changelog and known issues |
 
 ## No internet access
@@ -37,6 +37,6 @@ Everything here is planned and not built.
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T16:01:33+00:00 |
+| Last edited | 2026-12-26T08:39:41+00:00 |

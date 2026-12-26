@@ -9,7 +9,7 @@ case "$("${adb[@]}" shell getprop ro.hardware | tr -d '\r')" in
 esac
 folder=$1; shift
 tests=("$@")
-[ $# -gt 0 ] || tests=(WalkTest#walk WalkTest#sharedPhotosLoseTheirPlace AccessTest#withoutAnyPhotos AccessTest#withOnlySomePhotos LargeTextTest#everyPageAtTwiceTheSize LargeJobTest#restoringMoreThanOneQuestionHolds)
+[ $# -gt 0 ] || tests=(WalkTest#walk WalkTest#sharedPhotosLoseTheirPlace AccessTest#withoutAnyPhotos AccessTest#withOnlySomePhotos LargeTextTest#everyPageAtTwiceTheSize LargeJobTest#restoringMoreThanOneQuestionHolds WidgetTest#everyWidgetInEverySize WidgetTest#coveringAndTaps WidgetTest#addingOne WidgetAccessTest#withoutAccess)
 "${adb[@]}" install -r "$(find "$folder" -name 'app-debug.apk' | head -1)" >/dev/null
 "${adb[@]}" install -r "$(find "$folder" -name 'app-debug-androidTest.apk' | head -1)" >/dev/null
 for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
@@ -25,7 +25,11 @@ for test in "${tests[@]}"; do
   "${adb[@]}" shell am instrument -w -e class "com.goreecloud.gallery.$test" com.goreecloud.gallery.test/androidx.test.runner.AndroidJUnitRunner | tee walk.txt
   "${adb[@]}" pull -q /sdcard/Android/data/com.goreecloud.gallery/files/shots/. screens >/dev/null 2>&1 || true
   # A skipped test also counts as OK for Android, so each test has to say that it reached its end.
-  if grep -q '^OK (' walk.txt && [ -f "screens/finished-${test#*#}" ]; then echo "PASSED  $test"; else echo "FAILED  $test"; bad=1; fi
+  if grep -q '^OK (' walk.txt && [ -f "screens/finished-${test#*#}" ]; then echo "PASSED  $test"; else
+    echo "FAILED  $test"; bad=1
+    # The test phone holds only made-up photos, so its log can be kept.
+    "${adb[@]}" logcat -d -t 6000 > "screens/log-${test#*#}.txt" 2>/dev/null || true
+  fi
 done
 rm -f screens/finished-*
 exit $bad
