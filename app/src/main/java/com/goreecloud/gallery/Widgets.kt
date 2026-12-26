@@ -139,6 +139,9 @@ object Widgets {
 
     fun refreshSoon(context: Context) { val app = context.applicationContext; if (any(app)) work.launch { refresh(app, fresh = true) } }
 
+    /** Forgets what was read, because dates were found inside photos. */
+    fun readAgain() { kept = null }
+
     suspend fun refresh(context: Context, only: IntArray? = null, fresh: Boolean = false) = order.withLock {
         val manager = AppWidgetManager.getInstance(context) ?: return@withLock
         if (fresh) kept = null
@@ -311,14 +314,22 @@ object Widgets {
             // A small widget has room for the words only.
             val lead = icon != 0 && form != Form.Small
             setViewVisibility(R.id.pill, View.VISIBLE)
-            setTextViewText(R.id.pill_words, words); size(R.id.pill_words, minOf(14 * letters, (w - if (lead) 74 else 46) / (words.length * .54f)).coerceAtLeast(12f))
+            val text = if (form == Form.Small && letters > 1.3f) twoLines(words) else words
+            setTextViewText(R.id.pill_words, text); size(R.id.pill_words, minOf(14 * letters, (w - if (lead) 74 else 50) / (longest(text) * .54f)).coerceAtLeast(12f))
             if (lead) setImageViewResource(R.id.pill_icon, icon)
             setViewVisibility(R.id.pill_icon, if (lead) View.VISIBLE else View.GONE)
         }
         fun RemoteViews.tap(view: Int, what: PendingIntent, words: String) { setOnClickPendingIntent(view, what); setContentDescription(view, words) }
         val root = android.R.id.background
         val title = when (piece) { Piece.Day -> "On This Day"; Piece.Frame -> "Album Frame"; Piece.Favorites -> "Favorites" }
-        fun page(layout: Int) = RemoteViews(context.packageName, layout)
+        /** The home screen keeps the parts of the last picture when the layout is the same. So every part that can be hidden is hidden first. */
+        fun page(layout: Int) = RemoteViews(context.packageName, layout).apply {
+            when (layout) {
+                R.layout.widget_panes -> listOf(R.id.words, R.id.pill)
+                R.layout.widget_card -> listOf(R.id.pill, R.id.chip_space, R.id.corner, R.id.heart)
+                else -> emptyList()
+            }.forEach { setViewVisibility(it, View.GONE) }
+        }
 
         return when (scene) {
             is Scene.Note -> {
@@ -339,22 +350,24 @@ object Widgets {
                 val more = scene.more && form == Form.Tall
                 if (form == Form.Tall) page(R.layout.widget_day_tall).apply {
                     val grow = letters.coerceAtMost(1.6f)
-                    setImageViewBitmap(R.id.picture, pictures.panes(scene.photo, w, h - 12 - (31 + 43 * grow), true))
+                    setImageViewBitmap(R.id.picture, pictures.panes(scene.photo, w, h - 12 - maxOf(74f, 28 + 36.5f * grow), true))
                     setTextViewText(R.id.words, ago); size(R.id.words, 17 * grow)
-                    setTextViewText(R.id.detail, countText(year.photos.size, "photo") + (year.photos.map { it.album }.distinct().singleOrNull()?.let { ", $it" } ?: "")); size(R.id.detail, 14 * grow)
+                    setTextViewText(R.id.detail, countText(year.photos.size, "photo") + (year.photos.takeIf { !tight }.orEmpty().map { it.album }.distinct().singleOrNull()?.let { ", $it" } ?: "")); size(R.id.detail, 14 * grow)
                     setViewVisibility(R.id.next, if (more) View.VISIBLE else View.GONE)
                     if (more) tap(R.id.next, tell(context, piece, NEXT, id), "Another year")
                     tap(root, show(context, id, 0, scene.route), spoken)
                 } else page(R.layout.widget_panes).apply {
                     // Very large letters do not fit in a frame. They get a line of their own.
-                    val own = letters > 1.3f
-                    setImageViewBitmap(R.id.picture, if (form == Form.Small) pictures.single(scene.photo, w, h, 26f, !own) else pictures.panes(scene.photo, w, h, false, if (own) 0 else 2))
+                    val own = letters > 1.3f && form == Form.Wide
+                    val text = if (form == Form.Small && letters <= 1.3f) ago else twoLines(ago)
+                    val letter = minOf(17 * letters, (if (form == Form.Small) w - 24 else (w - 16) / 3 - 16) / (longest(text) * .52f))
+                    val space = letter * 1.2f * text.lines().size
+                    setImageViewBitmap(R.id.picture, if (form == Form.Small) pictures.single(scene.photo, w, h, 26f, space) else pictures.panes(scene.photo, w, h, false, if (own) 0f else space))
                     if (own) pill(ago, 0) else {
                         setViewVisibility(R.id.words, View.VISIBLE)
                         // The frames at the sides end above the edge of the widget.
                         setViewPadding(R.id.words_space, 0, 0, 0, if (form == Form.Small) 0 else (h * .07f * context.resources.displayMetrics.density).toInt())
-                        setTextViewText(R.id.words, if (form == Form.Small) ago else ago.replaceAfterLast(' ', "\n" + ago.substringAfterLast(' ')).replace(" \n", "\n"))
-                        size(R.id.words, minOf(17 * letters, if (form == Form.Small) 20f else (w - 16) / 3 / 4.6f))
+                        setTextViewText(R.id.words, text); size(R.id.words, letter)
                     }
                     tap(root, show(context, id, 0, scene.route), spoken)
                 }
@@ -392,7 +405,7 @@ object Widgets {
                     },
                 ).apply {
                     val grow = letters.coerceAtMost(1.6f)
-                    val foot = if (form == Form.Tall) 31 + 22 * grow else 8f
+                    val foot = if (form == Form.Tall) 53f else 8f
                     WidgetPictures.tiles(form, count, w - 16, h - 8 - foot).forEachIndexed { i, tile ->
                         val view = TILES[i]
                         setImageViewBitmap(view, pictures.single(pictures.photo(scene.items[i]), tile.width, tile.height, if (i == 0) 20f else if (form == Form.Tall) 16f else 14f))
@@ -407,6 +420,10 @@ object Widgets {
             }
         }
     }
+
+    /** "3 years ago" becomes "3 years" and "ago". */
+    private fun twoLines(words: String) = words.lastIndexOf(' ').let { if (it < 0) words else words.take(it) + "\n" + words.drop(it + 1) }
+    private fun longest(words: String) = words.lines().maxOf { it.length }
 
     private val TILES = intArrayOf(R.id.tile1, R.id.tile2, R.id.tile3, R.id.tile4, R.id.tile5, R.id.tile6)
 

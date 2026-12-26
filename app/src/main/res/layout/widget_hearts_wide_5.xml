@@ -4,17 +4,17 @@
     android:clipToOutline="true" tools:targetApi="31" android:background="@drawable/w_card">
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:baselineAligned="false" android:orientation="horizontal" android:padding="8dp">
         <ImageView android:id="@+id/tile1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="122" android:contentDescription="@string/widget_favorite" android:scaleType="fitXY" />
-        <Space android:layout_width="4dp" android:layout_height="match_parent" />
+        <FrameLayout android:layout_width="4dp" android:layout_height="match_parent" />
         <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="123" android:baselineAligned="false" android:orientation="vertical">
             <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:baselineAligned="false" android:orientation="horizontal">
                 <ImageView android:id="@+id/tile2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="@string/widget_favorite" android:scaleType="fitXY" />
-                <Space android:layout_width="4dp" android:layout_height="match_parent" />
+                <FrameLayout android:layout_width="4dp" android:layout_height="match_parent" />
                 <ImageView android:id="@+id/tile3" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="@string/widget_favorite" android:scaleType="fitXY" />
             </LinearLayout>
-            <Space android:layout_width="match_parent" android:layout_height="4dp" />
+            <FrameLayout android:layout_width="match_parent" android:layout_height="4dp" />
             <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:baselineAligned="false" android:orientation="horizontal">
                 <ImageView android:id="@+id/tile4" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="@string/widget_favorite" android:scaleType="fitXY" />
-                <Space android:layout_width="4dp" android:layout_height="match_parent" />
+                <FrameLayout android:layout_width="4dp" android:layout_height="match_parent" />
                 <ImageView android:id="@+id/tile5" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="@string/widget_favorite" android:scaleType="fitXY" />
             </LinearLayout>
         </LinearLayout>

@@ -21,12 +21,13 @@ import java.util.List;
  * like on a real phone. It is written in Java because the test app does not carry the Kotlin library.
  */
 public class HostActivity extends Activity {
-    private AppWidgetHost host;
+    /** One for the whole test app. An old page that closes late would otherwise stop the news for the new page. */
+    private static AppWidgetHost host;
     private LinearLayout page;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        host = new AppWidgetHost(this, 7);
+        if (host == null) { host = new AppWidgetHost(getApplicationContext(), 7); host.startListening(); }
         page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         setContentView(page);
@@ -34,8 +35,6 @@ public class HostActivity extends Activity {
     }
 
     @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); show(intent); }
-    @Override protected void onStart() { super.onStart(); host.startListening(); }
-    @Override protected void onStop() { super.onStop(); host.stopListening(); }
 
     /** "widgets" holds texts such as "DayWidget 265 151". "ask" opens the page that Gallery shows when a widget is added. */
     private void show(Intent intent) {

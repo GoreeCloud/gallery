@@ -97,11 +97,16 @@ private fun Adding(gallery: GalleryApp, piece: Piece, id: Int, again: Boolean, o
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { looks++ }
     LifecycleResumeEffect(Unit) { looks++; onPauseOrDispose { } }
     LaunchedEffect(looks) {
-        val photos = gallery.library.read().filter { !it.video }
+        val all = gallery.library.read()
+        val photos = all.filter { !it.video }
         val c = gallery.choices.now
         val albums = albumsOf(photos)
         if (album == null && piece == Piece.Frame) albums.firstOrNull { it.cover.folder !in c.hiddenAlbums }?.let { album = it.id; albumName = it.name }
         known = Known(gallery.library.access(), albums, albums.count { it.cover.folder !in c.hiddenAlbums }, photos.count { it.mark in c.favorites })
+        // Copied photos can have their date only inside.
+        var news = false
+        gallery.library.findDates(all) { news = true }
+        if (news) { Widgets.readAgain(); looks++ }
     }
     val choice = WidgetChoice(covered, onlyHearts, album, albumName, start.step)
     val title = when (piece) { Piece.Day -> "On This Day"; Piece.Frame -> "Album Frame"; Piece.Favorites -> "Favorites" }
@@ -143,7 +148,7 @@ private fun Adding(gallery: GalleryApp, piece: Piece, id: Int, again: Boolean, o
         }
         RoundButton(Glyphs.Close, "Cancel", onClose, Modifier.statusBarsPadding().padding(12.dp), fill = Paint.bar)
         Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Paint.canvas.copy(alpha = 0f), Paint.canvas, Paint.canvas)))
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(0f to Paint.canvas.copy(alpha = 0f), .2f to Paint.canvas, 1f to Paint.canvas))
                 .navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 20.dp), Alignment.Center,
         ) { BigButton(if (again) "Save" else "Add to home screen", { onDone(choice) }, Modifier.widthIn(max = 520.dp).fillMaxWidth()) }
     }

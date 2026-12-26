@@ -4,7 +4,7 @@
     android:clipToOutline="true" tools:targetApi="31" android:orientation="vertical">
     <ImageView android:id="@+id/picture" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:scaleType="fitXY" android:importantForAccessibility="no" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:background="@drawable/w_card" android:gravity="center_vertical"
-        android:minHeight="74dp" android:orientation="horizontal" android:paddingStart="20dp" android:paddingEnd="16dp">
+        android:minHeight="74dp" android:orientation="horizontal" android:paddingStart="20dp" android:paddingEnd="16dp" android:paddingTop="13dp" android:paddingBottom="13dp">
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
             <TextView android:id="@+id/words" style="@style/WidgetWords" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/w_text" android:textFontWeight="700" android:textSize="17sp" />
             <TextView android:id="@+id/detail" style="@style/WidgetWords" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/w_soft" android:textFontWeight="400" android:textSize="14sp" />

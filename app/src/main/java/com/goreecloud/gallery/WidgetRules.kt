@@ -76,7 +76,7 @@ object Say {
     }
     fun noAccess(tight: Boolean) = if (tight) "Allow photos" else "Allow photos in Gallery"
     fun noDay(tight: Boolean) = if (tight) "Nothing today" else "Nothing from this day"
-    fun noAlbum(tight: Boolean, before: Boolean) = when { tight -> "Choose album"; before -> "Choose another album"; else -> "Choose an album" }
+    fun noAlbum(tight: Boolean, before: Boolean) = when { tight -> "Pick album"; before -> "Choose another album"; else -> "Choose an album" }
     fun noHearts(tight: Boolean) = if (tight) "Add a heart" else "Give a photo a heart"
     fun trouble(tight: Boolean) = if (tight) "Tap to retry" else "Could not show it. Tap to retry"
 }

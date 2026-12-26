@@ -11,6 +11,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,37 +55,45 @@ class WidgetTest : Stage() {
     }
 
     private fun album(name: String) = runBlocking { gallery.library.read() }.first { it.album == name }.let { it.albumId to it.album }
+    /** Nothing that covers may stay on an open widget. */
+    private fun allOpen(vararg words: String) { Thread.sleep(800); for (word in words) assertNull("$word stayed on an open widget", look(1) { device.findObject(By.textStartsWith(word)) }) }
     private fun wait(text: String) = find(By.textStartsWith(text))
 
     @Test fun everyWidgetInEverySize() {
+        // Every layout has to pass the home screen's own strict rules, also the ones that show only for a moment.
+        for (layout in listOf(R.layout.widget_wait_day, R.layout.widget_wait_card, R.layout.widget_panes, R.layout.widget_card, R.layout.widget_day_tall, R.layout.widget_hearts_wide_2, R.layout.widget_hearts_wide_3,
+            R.layout.widget_hearts_wide_5, R.layout.widget_hearts_tall_1, R.layout.widget_hearts_tall_2, R.layout.widget_hearts_tall_3, R.layout.widget_hearts_tall_6)) {
+            tools.runOnMainSync { android.widget.RemoteViews(app.packageName, layout).apply(app, android.widget.FrameLayout(app)) }
+        }
+
         // Covered at first.
         host("DayWidget 265 151", "DayWidget 125 151", "FrameWidget 265 151", "FavoritesWidget 265 151"); draw()
         wait("Tap to show 8 photos"); wait("Choose an album"); wait("Give a photo a heart"); shot("w01-new")
 
         // On This Day.
         host("DayWidget 265 151", "DayWidget 125 151", "DayWidget 265 318"); set(Piece.Day) { it.copy(covered = false, step = 2) }
-        find(By.text(Pattern.compile("(?s)3 years.*"))); shot("w02-day")
+        find(By.text(Pattern.compile("(?s)3 years.*"))); allOpen("Tap to"); shot("w02-day")
         val before = find(By.descStartsWith("On This Day, photo from 3 years ago")); assertNotNull(before)
         press("Another year"); find(By.text("6 years ago")); shot("w03-day-6")
 
         // Album Frame.
         val (id, name) = album("Lakeshore")
         host("FrameWidget 265 151", "FrameWidget 125 151", "FrameWidget 265 318"); set(Piece.Frame) { it.copy(covered = false, album = id, albumName = name) }
-        wait("Lakeshore"); shot("w04-frame")
+        wait("Lakeshore"); allOpen("Tap to", "Choose", "Pick"); shot("w04-frame")
         val first = find(By.descStartsWith("Album Frame, Lakeshore")).contentDescription
         press("Next photo"); assertNotNull("The arrow changed nothing", look { true.takeIf { device.findObjects(By.descStartsWith("Album Frame, Lakeshore")).any { it.contentDescription != first } } })
 
         // Favorites. The last heart comes first.
         hearts("city_7", "cabin_0", "field_6", "sea_9", "cake_2", "dog_1")
         host("FavoritesWidget 265 151", "FavoritesWidget 125 151", "FavoritesWidget 265 318"); set(Piece.Favorites) { it.copy(covered = false) }
-        wait("Favorites"); shot("w05-hearts")
+        wait("Favorites"); allOpen("Tap to", "Give"); shot("w05-hearts")
         hearts("dog_1", "cake_2"); draw(); shot("w06-hearts-2")
         hearts("dog_1", "cake_2", "sea_9"); draw(); shot("w07-hearts-3")
         hearts("lake_4"); draw(); shot("w08-hearts-1")
 
         // An album that is gone.
         host("FrameWidget 265 151", "FrameWidget 125 151", "DayWidget 265 318"); set(Piece.Frame) { it.copy(covered = false, album = 12345) }
-        wait("Choose another album"); wait("Choose album"); shot("w09-gone")
+        wait("Choose another album"); wait("Pick album"); assertNull("The old album name stayed", device.findObject(By.text("Lakeshore"))); shot("w09-gone")
 
         // Dark.
         shell("cmd uimode night yes")
@@ -111,7 +120,7 @@ class WidgetTest : Stage() {
         host("DayWidget 265 151", "FavoritesWidget 265 151"); draw()
         wait("Tap to show 8 photos").click()
         val shown = SystemClock.elapsedRealtime()
-        find(By.descStartsWith("On This Day, photo from 6 years ago")); shot("v01-open")
+        find(By.descStartsWith("On This Day, photo from 6 years ago")); allOpen("Tap to show 8"); shot("v01-open")
         assertNotNull("The other widget stayed covered", device.findObject(By.text("Tap to show favorites")))
         // It covers itself again. Android may be late with it, but not by more than a minute.
         var after = 0L

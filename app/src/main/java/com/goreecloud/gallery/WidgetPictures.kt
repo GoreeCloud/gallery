@@ -63,9 +63,10 @@ class WidgetPictures(private val context: Context, private val scale: Float) {
         val light = (0 until 48).map { Color.luminance(few.getPixel(it % 8, it / 8)) }.sortedDescending().take(8).average()
         val need = if (light <= .16) .3 else 1 - (.16 / light).pow(1 / 2.2)
         val dark = Paint()
-        val top = words.top - px(26f)
-        val middle = ((words.top - top) / (full.height - top)).coerceIn(.05f, .95f)
-        dark.shader = LinearGradient(0f, top, 0f, full.height.toFloat(), intArrayOf(0, black(need), black(max(need, .74))), floatArrayOf(0f, middle, 1f), Shader.TileMode.CLAMP)
+        val top = (words.top - px(56f)).coerceAtLeast(0f)
+        val at = ((words.top - top) / (full.height - top)).coerceIn(.05f, .95f)
+        // It starts slowly, so nobody sees where it begins.
+        dark.shader = LinearGradient(0f, top, 0f, full.height.toFloat(), intArrayOf(0, black(need * .1), black(need * .38), black(need * .8), black(need), black(max(need, .74))), floatArrayOf(0f, at * .25f, at * .55f, at * .85f, at, 1f), Shader.TileMode.CLAMP)
         Canvas(full).drawRect(0f, top, full.width.toFloat(), full.height.toFloat(), dark)
     }
 
@@ -78,8 +79,8 @@ class WidgetPictures(private val context: Context, private val scale: Float) {
         return out
     }
 
-    /** One picture across three frames, the middle one taller, like the icon. [words] says how many lines of words stand in the first frame. */
-    fun panes(photo: Bitmap?, w: Float, h: Float, tall: Boolean, words: Int = 0): Bitmap {
+    /** One picture across three frames, the middle one taller, like the icon. [words] is the height of the words in the first frame. */
+    fun panes(photo: Bitmap?, w: Float, h: Float, tall: Boolean, words: Float = 0f): Bitmap {
         val full = if (photo != null) fitted(photo, w, h) else art(w, h)
         val pane = (w - 2 * GAP) / 3
         val side = h * if (tall) .88f else .86f
@@ -90,16 +91,16 @@ class WidgetPictures(private val context: Context, private val scale: Float) {
         if (words > 0) {
             // Only the first frame carries words, so only that part gets darker.
             val first = Bitmap.createBitmap(full, 0, 0, frames[0].right.roundToInt().coerceIn(1, full.width), frames[0].bottom.roundToInt().coerceIn(1, full.height)).copy(Bitmap.Config.ARGB_8888, true)
-            shade(first, RectF(px(8f), first.height - px(12f + 21f * words), first.width.toFloat(), first.height - px(8f)))
+            shade(first, RectF(px(8f), first.height - px(12f + words), first.width.toFloat(), first.height - px(8f)))
             Canvas(full).drawBitmap(first, 0f, 0f, null)
         }
         return cut(full, frames, if (tall) 22f else 20f)
     }
 
     /** One picture with round corners. */
-    fun single(photo: Bitmap?, w: Float, h: Float, radius: Float, words: Boolean = false): Bitmap {
+    fun single(photo: Bitmap?, w: Float, h: Float, radius: Float, words: Float = 0f): Bitmap {
         val full = if (photo != null) fitted(photo, w, h) else art(w, h)
-        if (words) shade(full, RectF(px(8f), full.height - px(34f), full.width - px(8f), full.height - px(8f)))
+        if (words > 0) shade(full, RectF(px(8f), full.height - px(12f + words), full.width - px(8f), full.height - px(8f)))
         return cut(full, listOf(RectF(0f, 0f, full.width.toFloat(), full.height.toFloat())), radius)
     }
 

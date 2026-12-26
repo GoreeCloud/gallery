@@ -4,7 +4,7 @@
     android:clipToOutline="true" tools:targetApi="31" android:background="@drawable/w_card">
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:baselineAligned="false" android:orientation="horizontal" android:padding="8dp">
         <ImageView android:id="@+id/tile1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="@string/widget_favorite" android:scaleType="fitXY" />
-        <Space android:layout_width="4dp" android:layout_height="match_parent" />
+        <FrameLayout android:layout_width="4dp" android:layout_height="match_parent" />
         <ImageView android:id="@+id/tile2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:contentDescription="@string/widget_favorite" android:scaleType="fitXY" />
     </LinearLayout>
     <ImageView android:layout_width="34dp" android:layout_height="34dp" android:layout_gravity="bottom|end" android:layout_margin="6dp" android:background="@drawable/w_badge" android:importantForAccessibility="no" android:padding="8dp" android:src="@drawable/w_heart" />

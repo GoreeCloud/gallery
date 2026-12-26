@@ -148,7 +148,7 @@ abstract class Stage {
     protected fun find(what: BySelector): UiObject2 = look(100) { calm(); device.findObject(what) } ?: run { shot("missing"); throw AssertionError("Not on the screen: $what") }
     protected fun tap(text: String) = find(By.text(text)).click()
     protected fun reach(text: String): UiObject2 {
-        repeat(6) { if (look(3) { device.findObject(By.text(text)) } == null) device.findObject(By.scrollable(true))?.scroll(Direction.DOWN, .6f) }
+        repeat(6) { if (look(3) { device.findObject(By.text(text)) } == null) device.findObject(By.scrollable(true))?.apply { setGestureMarginPercentage(.22f) }?.scroll(Direction.DOWN, .6f) }
         return find(By.text(text))
     }
     /** Also waits until the page that held the text has slid away. Until then it catches every tap. */
