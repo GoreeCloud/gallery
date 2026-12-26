@@ -9,7 +9,7 @@ case "$("${adb[@]}" shell getprop ro.hardware | tr -d '\r')" in
 esac
 folder=$1; shift
 tests=("$@")
-[ $# -gt 0 ] || tests=(WalkTest#walk WalkTest#sharedPhotosLoseTheirPlace AccessTest#withoutAnyPhotos AccessTest#withOnlySomePhotos LargeTextTest#everyPageAtTwiceTheSize LargeJobTest#restoringMoreThanOneQuestionHolds)
+[ $# -gt 0 ] || tests=(WalkTest#walk WalkTest#sharedPhotosLoseTheirPlace AccessTest#withoutAnyPhotos AccessTest#withOnlySomePhotos LargeTextTest#everyPageAtTwiceTheSize LargeJobTest#restoringMoreThanOneQuestionHolds WidgetTest#everyWidgetInEverySize WidgetTest#coveringAndTaps WidgetTest#addingOne WidgetAccessTest#withoutAccess)
 "${adb[@]}" install -r "$(find "$folder" -name 'app-debug.apk' | head -1)" >/dev/null
 "${adb[@]}" install -r "$(find "$folder" -name 'app-debug-androidTest.apk' | head -1)" >/dev/null
 for setting in window_animation_scale transition_animation_scale animator_duration_scale; do

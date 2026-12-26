@@ -152,4 +152,52 @@ class RulesTest {
         assertFalse(reportText("a", "b", "c", null).contains("App and phone"))
         assertTrue(reportText("a", "b", "c", "Gallery 1").endsWith("Gallery 1"))
     }
+
+    private fun years(vararg days: String, favorites: Set<String> = emptySet(), now: String = "2026-12-26") =
+        onThisDay(days.mapIndexed { i, day -> at(day, name = "$i.jpg") }, favorites, LocalDate.parse(now), zone)
+
+    @Test fun onThisDayFindsEarlierYears() {
+        val found = years("2026-12-26", "2025-12-26", "2025-12-25", "2023-12-26", "2023-12-26", "2023-12-26", "2023-11-26")
+        assertEquals(listOf(1 to 1, 3 to 3), found.map { it.ago to it.photos.size })
+        // The year with the most photos comes first. The arrow goes through all of them.
+        assertEquals(listOf(3, 1, 3), (0..2).map { yearFor(found, it)!!.ago })
+        assertNull(yearFor(years("2026-12-26"), 0))
+        assertEquals("Last year", agoText(1)); assertEquals("3 years ago", agoText(3))
+        assertTrue(onThisDay(listOf(at("2025-12-26", video = true)), emptySet(), LocalDate.parse("2026-12-26"), zone).isEmpty())
+    }
+
+    @Test fun aLeapDayIsNotForgotten() {
+        assertEquals(2, years("2024-02-29", "2024-02-28", now = "2026-02-28").single().photos.size)
+        assertEquals(1, years("2024-02-29", "2024-02-28", now = "2028-02-28").single().photos.size)
+        assertEquals(1, years("2020-02-29", "2020-02-28", now = "2024-02-29").single().photos.size)
+    }
+
+    @Test fun aFavoriteStandsForItsYear() {
+        val mark = at("2023-12-26", name = "2.jpg").mark
+        assertEquals("2.jpg", years("2023-12-26", "2023-12-26", "2023-12-26", "2023-12-26", favorites = setOf(mark)).single().cover.name)
+    }
+
+    @Test fun theFrameChangesEveryDayAndWithTheArrow() {
+        val photos = (1..3).map { at("2026-12-0$it", name = "$it.jpg") }
+        val day = LocalDate.parse("2026-12-26")
+        assertEquals(3, (0L..2L).map { photoFor(photos, day.plusDays(it), 0)!!.name }.toSet().size)
+        assertEquals(photoFor(photos, day.plusDays(1), 0), photoFor(photos, day, 1))
+        assertEquals(photoFor(photos, day, 0), photoFor(photos, day, 3))
+        assertNull(photoFor(emptyList(), day, 5))
+    }
+
+    @Test fun theLastHeartComesFirst() {
+        val photos = listOf("a", "b", "c", "d").map { at("2026-12-01", name = it) }
+        val hearts = linkedSetOf(photos[2].mark, photos[0].mark, photos[3].mark)
+        assertEquals(listOf("d", "a", "c"), heartsFirst(photos, hearts).map { it.name })
+        // The order survives a settings file and a new album.
+        assertEquals(hearts.toList(), Choices().withFile(Choices(favorites = hearts).toFile()).favorites.toList())
+        assertEquals(listOf(photos[2].mark, "New/a", photos[3].mark), renamed(hearts, mapOf(photos[0].mark to "New/a")).toList())
+    }
+
+    @Test fun widgetsFitTheirSpace() {
+        assertEquals(listOf(Form.Wide, Form.Small, Form.Tall, Form.Small), listOf(Form.of(265f, 151f), Form.of(125f, 151f), Form.of(265f, 318f), Form.of(130f, 400f)))
+        assertEquals(listOf(1, 2, 3, 3, 5, 5), (1..6).map { tileCount(Form.Wide, it) })
+        assertEquals(listOf(1, 2, 3, 3, 3, 6), (1..6).map { tileCount(Form.Tall, it) })
+    }
 }

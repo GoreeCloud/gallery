@@ -6,7 +6,7 @@ from check_apk import P, PACKAGE, problems
 A = "A: http://schemas.android.com/apk/res/android:"
 
 
-def manifest(extra: str = "", clear: str = "false") -> str:
+def manifest(extra: str = "", clear: str = "false", widgets: int = 3) -> str:
     return f'''E: manifest (line=2)
   A: package="{PACKAGE}" (Raw: "{PACKAGE}")
     E: uses-permission (line=5)
@@ -17,7 +17,12 @@ def manifest(extra: str = "", clear: str = "false") -> str:
         E: activity (line=20)
           {A}name(0x01010003)="{PACKAGE}.MainActivity" (Raw: "x")
           {A}exported(0x01010010)=true
-'''
+''' + f'''        E: receiver (line=30)
+          {A}name(0x01010003)="{PACKAGE}.DayWidget" (Raw: "x")
+          {A}exported(0x01010010)=false
+            E: meta-data (line=33)
+              {A}name(0x01010003)="android.appwidget.provider" (Raw: "x")
+''' * widgets
 
 
 class CheckApk(unittest.TestCase):
@@ -33,6 +38,11 @@ class CheckApk(unittest.TestCase):
     def test_open_door(self):
         bad = manifest() + f'        E: service (line=30)\n          {A}name(0x01010003)="x.Y" (Raw: "x")\n          {A}exported(0x01010010)=true\n'
         self.assertEqual(problems(bad), ["Other apps can open x.Y"])
+
+    def test_widgets(self):
+        self.assertEqual(problems(manifest(widgets=5)), [])
+        for number in (0, 6):
+            self.assertEqual(problems(manifest(widgets=number)), [f"An app has one to five widgets, not {number}"])
 
     def test_other_rules(self):
         self.assertIn("Plain web traffic is not switched off", problems(manifest(clear="true")))

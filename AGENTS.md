@@ -11,6 +11,8 @@
 - Libraries can hold 50,000 photos. Sort and filter away from the screen, and never compare long lists by their content.
 - Android answers at most 2,000 items in one question. Ask in parts, and report honestly when only a part was done.
 - Every button has words for a screen reader, and every page works with letters twice as large.
+- Other people can see a home screen. A new widget stays covered until a tap, and an app has one to five widgets.
+- Widgets use Android's own service without another library. Glance would bring network-state and wake permissions.
 - Never write cryptography. Never log file names, places or pictures.
 - Private photos never appear in widgets, recent apps, search, notifications or logs.
 - Check the license, maintenance, permissions and known vulnerabilities of a library or model before adding it. Do not copy code from Fossify Gallery or TIDY, which are GPL-3.0.
@@ -29,6 +31,6 @@ A new or updated library needs its checksum in `gradle/verification-metadata.xml
 | Document control | Value |
 | --- | --- |
 | Status | In development |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.4 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-25T22:48:06+00:00 |
+| Last edited | 2026-12-26T08:39:41+00:00 |

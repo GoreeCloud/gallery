@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
 val Media.uri: Uri
@@ -36,6 +37,7 @@ enum class Access { All, Some, None }
 class Library(private val context: Context) {
     private val resolver: ContentResolver = context.contentResolver
     private val dates = DateFinder(context)
+    private val looking = Mutex()
 
     fun access(): Access {
         fun has(name: String) = context.checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED
@@ -59,7 +61,13 @@ class Library(private val context: Context) {
     /** Looks into photos that have no date yet, and calls [found] when the order may have changed. */
     suspend fun findDates(items: List<Media>, found: () -> Unit) = withContext(Dispatchers.IO) {
         val job = coroutineContext
-        dates.look(items.filterNot { it.dated }, java.time.ZoneId.systemDefault(), { job.isActive }, found)
+        // The app and its widgets can ask at the same time. The one that waited hears that there may be news.
+        val waited = !looking.tryLock()
+        if (waited) looking.lock()
+        try {
+            if (waited) found()
+            dates.look(items.filterNot { it.dated }, java.time.ZoneId.systemDefault(), { job.isActive }, found)
+        } finally { looking.unlock() }
     }
 
     /** Newest first. With [limit], only the newest ones, so the first screen does not wait for the rest. */

@@ -236,6 +236,10 @@ fun itemsOf(vm: Model, source: String): List<Media> = when {
     source == "videos" -> vm.videos
     source == "search" -> vm.found
     source == "album:favorites" -> vm.favorites
+    // Both come from the widget On This Day.
+    source == "day" -> onThisDay(vm.photos, vm.choices.favorites, vm.today, vm.zone).flatMap { it.photos }
+    source == "dayhearts" -> onThisDay(vm.favorites, vm.choices.favorites, vm.today, vm.zone).flatMap { it.photos }
+    source == "hearts" -> heartsFirst(vm.favorites, vm.choices.favorites)
     source.startsWith("album:") -> source.drop(6).toLongOrNull().let { id -> vm.all.filter { it.albumId == id } }
     else -> emptyList()
 }

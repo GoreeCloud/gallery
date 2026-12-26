@@ -1,3 +1,9 @@
 <resources>
     <color name="window">#121212</color>
+    <color name="w_card">#292929</color>
+    <color name="w_text">#F4F4F4</color>
+    <color name="w_soft">#D5D5D5</color>
+    <color name="w_brand">#BFB8FF</color>
+    <color name="w_tint">#413974</color>
+    <color name="w_ontint">#E8E5FF</color>
 </resources>
