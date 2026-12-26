@@ -44,7 +44,7 @@ class AlbumTest : Stage() {
         // On its side there is little room above and below.
         device.setOrientationLeft(); Thread.sleep(1500); hold("Lakeshore"); shot("g06-wide"); reach("Delete album"); shot("g07-wide-end"); close(); device.setOrientationNatural(); Thread.sleep(1000)
         // A tap beside the menu only closes it.
-        hold("Lakeshore"); device.click(device.displayWidth / 2, 60); gone("Share"); find(By.text("Birthdays"))
+        hold("Lakeshore"); device.click(device.displayWidth / 2, device.displayHeight / 10); gone("Share"); find(By.text("Birthdays"))
         finished("menuInEveryLook")
     }
 
