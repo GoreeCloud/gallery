@@ -88,6 +88,7 @@ class AlbumTest : Stage() {
         tap("Albums"); reach("Archived").click(); find(By.text("Lakeshore")).longClick(); tap("Bring back"); find(By.text("Lakeshore is back in Albums")); find(By.text("Birthdays"))
 
         // A new name. Everything chosen for the album goes along.
+        assertTrue("Archiving takes the pin away", gallery.choices.now.pinned.isEmpty()); hold("Lakeshore"); tap("Pin"); find(By.desc("Pinned"))
         hold("Lakeshore"); tap("Rename"); find(By.text("Rename album")); find(By.clazz("android.widget.EditText")).text = "Birthdays"; find(By.text("There is already an album with this name.")); shot("i05-taken")
         find(By.clazz("android.widget.EditText")).text = "Summer at the lake"; shot("i06-rename"); device.waitForIdle(); tap("Rename"); allow(); find(By.text("Renamed to Summer at the lake"))
         val renamed = inAlbum("Summer at the lake"); assertEquals(lake.size, renamed.size); assertEquals(0, inAlbum("Lakeshore").size)

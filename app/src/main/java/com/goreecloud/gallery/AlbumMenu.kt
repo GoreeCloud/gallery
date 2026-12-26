@@ -104,14 +104,19 @@ class AlbumHold {
 suspend fun PointerInputScope.holdAndDrag(start: (Offset) -> Boolean, drag: (Offset) -> Unit, end: () -> Unit) = awaitEachGesture {
     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
     var early = false
+    var late = false
     withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-        while (!early) {
-            val event = awaitPointerEvent(PointerEventPass.Final)
+        while (!early && !late) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
             val finger = event.changes.firstOrNull { it.id == down.id }
-            early = finger == null || !finger.pressed || event.changes.size > 1 || (finger.position - down.position).getDistance() > viewConfiguration.touchSlop
+            val still = finger != null && event.changes.size == 1 && (finger.position - down.position).getDistance() <= viewConfiguration.touchSlop
+            // A busy phone hears about the finger late. Then the time of the touch itself says whether it was a long press.
+            if (still && !finger.pressed && finger.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) { finger.consume(); late = true }
+            else early = !still || !finger.pressed
         }
     }
     if (early || !start(down.position)) return@awaitEachGesture
+    if (late) { end(); return@awaitEachGesture }
     try {
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
