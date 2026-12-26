@@ -161,10 +161,11 @@ abstract class Stage {
     /** A screen reader reads the words of a button. A button without words would be silent. */
     private fun checkNames(screen: String) {
         look { true }
+        val sliver = 24 * app.resources.displayMetrics.density
         fun UiObject2.speaks(): Boolean = !text.isNullOrBlank() || !contentDescription.isNullOrBlank() || children.any { it.speaks() }
         runCatching { device.findObjects(By.clickable(true).pkg(app.packageName)) }.getOrDefault(emptyList()).forEach { part ->
-            // The words of a card can be out of sight below the edge, the bar or a message.
-            runCatching { if (!part.speaks() && part.visibleBounds.bottom < device.displayHeight * .76) unnamed += "$screen: ${part.className} at ${part.visibleBounds.toShortString()}" }
+            // The words of a card can be out of sight below the edge, the bar or a message. Less than 24 dp of a part is a rest that the keyboard or an edge left over.
+            runCatching { if (!part.speaks() && part.visibleBounds.height() >= sliver && part.visibleBounds.bottom < device.displayHeight * .76) unnamed += "$screen: ${part.className} at ${part.visibleBounds.toShortString()}" }
         }
     }
 
