@@ -146,7 +146,11 @@ abstract class Stage {
         repeat(6) { if (look(3) { device.findObject(By.text(text)) } == null) device.findObject(By.scrollable(true))?.scroll(Direction.DOWN, .6f) }
         return find(By.text(text))
     }
-    protected fun gone(text: String) = assertNotNull("$text stayed", look { true.takeIf { !device.hasObject(By.text(text)) } })
+    /** Also waits until the page that held the text has slid away. Until then it catches every tap. */
+    protected fun gone(text: String) {
+        assertNotNull("$text stayed", look { true.takeIf { !device.hasObject(By.text(text)) } })
+        device.waitForIdle(1500); Thread.sleep(700)
+    }
     protected fun press(label: String) = find(By.desc(label)).click()
     protected fun shot(name: String) {
         device.waitForIdle(1500); Thread.sleep(700)
