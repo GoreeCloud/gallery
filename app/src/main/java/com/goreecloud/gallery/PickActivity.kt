@@ -89,8 +89,8 @@ class PickActivity : ComponentActivity() {
             when {
                 searching -> vm.found.filter(::fits)
                 album != null -> vm.all.filter { it.albumId == album && fits(it) }
-                tab == "Videos" -> vm.all.filter { it.video }
-                else -> vm.all.filter { !it.video }
+                tab == "Videos" -> vm.all.filter { it.video && it.folder !in vm.choices.archived }
+                else -> vm.all.filter { !it.video && it.folder !in vm.choices.archived }
             }
         }
         if (searching) LaunchedEffect(vm.query) { kotlinx.coroutines.delay(120); vm.find(vm.query) }
@@ -106,7 +106,7 @@ class PickActivity : ComponentActivity() {
                     BigButton("Allow photos and videos", { access.launch(Library.wanted()) }, Modifier.padding(top = 16.dp).fillMaxWidth())
                 }
                 tab == "Albums" && album == null && !searching -> androidx.compose.foundation.lazy.LazyColumn(contentPadding = space) {
-                    val albums = albumsOf(vm.all.filter(::fits))
+                    val albums = albumsOf(vm.all.filter { fits(it) && it.folder !in vm.choices.archived })
                     items(albums.size) { i -> val a = albums[i]; Box(Modifier.padding(horizontal = 20.dp)) { SettingRow(a.name, countText(a.count, "item"), Glyphs.Album) { album = a.id } } }
                 }
                 shelf != null && shelf.items.isEmpty() && vm.loaded -> EmptyNote(Glyphs.Photo, "Nothing to choose here", "Try another tab or search.", space)

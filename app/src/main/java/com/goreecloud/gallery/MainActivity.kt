@@ -26,6 +26,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -42,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.flow.collectLatest
 
 class MainActivity : ComponentActivity() {
     private val vm: Model by viewModels()
@@ -86,7 +88,7 @@ class MainActivity : ComponentActivity() {
         }
         LaunchedEffect(Unit) { vm.questions.collect { question = it; confirm.launch(IntentSenderRequest.Builder(it.sender).build()) } }
         val bar = remember { SnackbarHostState() }
-        LaunchedEffect(Unit) { vm.messages.collect { bar.currentSnackbarData?.dismiss(); bar.showSnackbar(it, duration = if (it.length > 40) SnackbarDuration.Long else SnackbarDuration.Short) } }
+        LaunchedEffect(Unit) { vm.messages.collectLatest { if (bar.showSnackbar(it.text, it.action, duration = if (it.action != null || it.text.length > 40) SnackbarDuration.Long else SnackbarDuration.Short) == SnackbarResult.ActionPerformed) it.act() } }
 
         GalleryTheme(dark) {
             Box(Modifier.fillMaxSize().background(Paint.canvas)) {
@@ -104,6 +106,7 @@ class MainActivity : ComponentActivity() {
                         when (part[0]) {
                             "view" -> ViewerFor(vm, part, ::go, ::back)
                             "play" -> PlayFor(vm, part, ::back)
+                            "cover" -> CoverPage(vm, part.getOrElse(1) { "" }, ::back)
                             "set" -> SettingsPage(part.getOrElse(1) { "" }, vm, { if (it == "again") { stack.clear(); stack += "Photos"; vm.store.change { c -> c.copy(setupDone = false) } } else go("set|$it") }, ::back, askAccess)
                             else -> Home(vm, top, ::go, ::back, { stack.clear(); stack += it }, askAccess, { openAppSettings(this@MainActivity) })
                         }

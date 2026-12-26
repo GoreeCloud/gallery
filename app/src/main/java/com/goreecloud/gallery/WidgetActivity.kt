@@ -98,8 +98,8 @@ private fun Adding(gallery: GalleryApp, piece: Piece, id: Int, again: Boolean, o
     LifecycleResumeEffect(Unit) { looks++; onPauseOrDispose { } }
     LaunchedEffect(looks) {
         val all = gallery.library.read()
-        val photos = all.filter { !it.video }
         val c = gallery.choices.now
+        val photos = all.filter { !it.video && it.folder !in c.archived }
         val albums = albumsOf(photos)
         if (album == null && piece == Piece.Frame) albums.firstOrNull { it.cover.folder !in c.hiddenAlbums }?.let { album = it.id; albumName = it.name }
         known = Known(gallery.library.access(), albums, albums.count { it.cover.folder !in c.hiddenAlbums }, photos.count { it.mark in c.favorites })

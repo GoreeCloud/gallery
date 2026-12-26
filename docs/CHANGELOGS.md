@@ -2,6 +2,13 @@
 
 There is no release.
 
+## Unreleased, 0.3.0-dev
+- Press and hold an album for a menu: pin, share, select, rename, change cover, move photos, archive, details and delete.
+- Keep holding and drag to put an album in another place. Pinned albums stay first.
+- Archived albums stay out of Photos, Videos, Albums and widgets. They are listed at the end of Albums, and archiving can be undone.
+- A renamed album keeps its favorites, pin, cover, place and widget.
+- The settings file also holds the choices for albums.
+
 ## Unreleased, 0.2.0-dev
 - Three home screen widgets: On This Day, Album Frame and Favorites, in three sizes, light and dark.
 - A new widget shows the picture from the icon until it is tapped, and covers itself again. It can also show photos always.
@@ -27,6 +34,6 @@ There is no release.
 | Document control | Value |
 | --- | --- |
 | Status | In development |
-| Internal document revision | rev.4 |
+| Internal document revision | rev.5 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-26T08:39:41+00:00 |
+| Last edited | 2026-12-26T11:36:36+00:00 |

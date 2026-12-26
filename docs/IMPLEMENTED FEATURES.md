@@ -1,6 +1,6 @@
 # Implemented features
 
-Version 0.2.0-dev, in development. There is no release.
+Version 0.3.0-dev, in development. There is no release.
 
 | Feature | How it is tested | Known limits |
 | --- | --- | --- |
@@ -8,6 +8,9 @@ Version 0.2.0-dev, in development. There is no release.
 | Date handle | Walk-through | |
 | Search by name, album and date | Unit tests, walk-through | It does not know what is in a photo |
 | Albums, new albums and moving photos into them | Walk-through | Only on the same storage. Android allows albums in DCIM and Pictures |
+| Album menu after a long press: pin, share, select, rename, change cover, move photos, archive, details and delete | Unit tests, and a walk-through of every action except sharing, light and dark, very large text and a phone on its side | Several albums at once can't be chosen yet. Some folders keep their name, and the menu says why |
+| Own order of albums by dragging, with pinned albums first | Unit tests, and a walk-through that drags | A screen reader gets "Move earlier" and "Move later" |
+| Archived albums | A walk-through that archives, undoes and brings back, and checks that no file moved | They stay in Android's own list, so other apps still see them |
 | Trash with days left, restore and empty | Walk-through, emptying is not tested | Android removes items by itself, usually after 30 days |
 | Photo viewer with zoom, details and favorites | Walk-through, zoom is not tested automatically | The place in a photo is not shown |
 | Video player with single steps, speed, sound and saved frames | Walk-through with a small MP4 | Formats depend on the phone |
@@ -27,6 +30,6 @@ Version 0.2.0-dev, in development. There is no release.
 | Document control | Value |
 | --- | --- |
 | Status | In development |
-| Internal document revision | rev.4 |
+| Internal document revision | rev.5 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-26T08:39:41+00:00 |
+| Last edited | 2026-12-26T11:36:36+00:00 |

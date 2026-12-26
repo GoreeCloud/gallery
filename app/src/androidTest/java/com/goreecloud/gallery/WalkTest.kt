@@ -7,7 +7,6 @@ import android.provider.MediaStore
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
-import androidx.test.uiautomator.Direction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -80,8 +79,8 @@ class WalkTest : Stage() {
         // Settings.
         press("Settings"); find(By.text("Search settings")); shot("23-settings"); tap("Privacy and access"); find(By.text("Internet")); shot("24-privacy"); press("Back")
         tap("Light and dark"); tap("Dark"); shot("25-dark-choice"); press("Back"); shot("26-settings-dark")
-        find(By.scrollable(true)).fling(Direction.DOWN); tap("Support"); shot("27-support"); tap("Report a bug"); find(By.text("What went wrong?")); shot("28-report"); press("Back"); press("Back")
-        find(By.scrollable(true)).fling(Direction.DOWN); tap("About"); find(By.text("Development")); shot("29-about"); press("Back"); press("Back")
+        reach("Support").click(); shot("27-support"); tap("Report a bug"); find(By.text("What went wrong?")); shot("28-report"); press("Back"); press("Back")
+        reach("About").click(); find(By.text("Development")); shot("29-about"); press("Back"); press("Back")
         tap("Photos"); find(By.text("Today")); shot("30-photos-dark")
 
         // Another app asks for photos.

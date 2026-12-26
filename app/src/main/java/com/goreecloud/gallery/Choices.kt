@@ -22,6 +22,14 @@ data class Choices(
     val soundOn: Boolean = true,
     /** In the order in which the hearts were given. */
     val favorites: Set<String> = emptySet(),
+    /** Folders that stay out of Photos, Videos, Albums and widgets. */
+    val archived: Set<String> = emptySet(),
+    /** Folders at the top of Albums, in their order. */
+    val pinned: Set<String> = emptySet(),
+    /** The order that the person made by dragging. Empty until the first drag. */
+    val albumOrder: List<String> = emptyList(),
+    /** Folder and the mark of the photo that stands for it. */
+    val covers: Map<String, String> = emptyMap(),
 ) {
     fun toFile(): String = JSONObject()
         .put("app", FILE_KIND).put("format", 1)
@@ -29,6 +37,8 @@ data class Choices(
         .put("repeatVideos", repeatVideos).put("soundOn", soundOn)
         .put("hiddenAlbums", JSONArray(hiddenAlbums.sorted()))
         .put("favorites", JSONArray(favorites.toList()))
+        .put("archived", JSONArray(archived.toList())).put("pinned", JSONArray(pinned.toList()))
+        .put("albumOrder", JSONArray(albumOrder)).put("covers", JSONObject(covers))
         .toString(2)
 
     /** Takes over settings from a file. Throws when the file is not one of ours. */
@@ -42,6 +52,11 @@ data class Choices(
             soundOn = file.optBoolean("soundOn", soundOn),
             hiddenAlbums = file.optJSONArray("hiddenAlbums").strings(),
             favorites = favorites + file.optJSONArray("favorites").strings(),
+            // Files from before 0.3.0 say nothing about these, so nothing changes then.
+            archived = file.optJSONArray("archived")?.strings() ?: archived,
+            pinned = file.optJSONArray("pinned")?.strings() ?: pinned,
+            albumOrder = file.optJSONArray("albumOrder")?.strings()?.toList() ?: albumOrder,
+            covers = file.optJSONObject("covers")?.pairs() ?: covers,
         )
     }
 
@@ -53,6 +68,8 @@ fun renamed(favorites: Set<String>, moved: Map<String, String>): Set<String> = f
 
 private fun JSONArray?.strings(): Set<String> =
     if (this == null) emptySet() else (0 until length()).mapTo(LinkedHashSet()) { getString(it) }
+
+private fun JSONObject.pairs(): Map<String, String> = keys().asSequence().associateWith { getString(it) }
 
 class ChoiceStore(context: Context) {
     private val saved: SharedPreferences = context.getSharedPreferences("choices", Context.MODE_PRIVATE)
@@ -67,6 +84,8 @@ class ChoiceStore(context: Context) {
             .putBoolean("videosInPhotos", now.videosInPhotos).putStringSet("hiddenAlbums", now.hiddenAlbums)
             .putBoolean("repeatVideos", now.repeatVideos).putBoolean("soundOn", now.soundOn)
             .putString("hearts", JSONArray(now.favorites.toList()).toString()).remove("favorites")
+            .putString("archived", JSONArray(now.archived.toList()).toString()).putString("pinned", JSONArray(now.pinned.toList()).toString())
+            .putString("albumOrder", JSONArray(now.albumOrder).toString()).putString("covers", JSONObject(now.covers).toString())
             .apply()
     }
 
@@ -81,5 +100,9 @@ class ChoiceStore(context: Context) {
         // Before 0.2.0 the hearts were kept without an order.
         favorites = saved.getString("hearts", null)?.let { text -> runCatching { JSONArray(text).strings() }.getOrNull() }
             ?: saved.getStringSet("favorites", null)?.toSet() ?: emptySet(),
+        archived = list("archived"), pinned = list("pinned"), albumOrder = list("albumOrder").toList(),
+        covers = saved.getString("covers", null)?.let { text -> runCatching { JSONObject(text).pairs() }.getOrNull() } ?: emptyMap(),
     )
+
+    private fun list(name: String): Set<String> = saved.getString(name, null)?.let { text -> runCatching { JSONArray(text).strings() }.getOrNull() } ?: emptySet()
 }
