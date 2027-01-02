@@ -61,6 +61,8 @@ class KeyboardTest : Stage() {
         type(KeyEvent.KEYCODE_SPACE); find(By.textStartsWith("1 selected")); type(KeyEvent.KEYCODE_BACK); find(By.text("Albums"))
 
         // The menu of an album.
+        // A tab must expose the label on the focusable control, even on Android 11.
+        for (name in listOf("Photos", "Videos", "Albums", "Trash")) find(By.desc(name))
         toward("Albums", most = 80); type(KeyEvent.KEYCODE_ENTER); find(By.text("Lakeshore"))
         toward("Lakeshore"); type(KeyEvent.KEYCODE_SPACE); find(By.text("Share")); shot("k05-menu")
         toward("Delete album", most = 12); repeat(4) { type(KeyEvent.KEYCODE_TAB) }; type(KeyEvent.KEYCODE_DPAD_DOWN)

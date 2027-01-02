@@ -19,6 +19,7 @@ elif args[:3] == ["shell", "am", "instrument"]:
     print(os.environ.get("JUNIT", "OK (1 test)"))
 elif args == ["shell", "run-as", "com.goreecloud.gallery", "ls", "-1", "files/shots"]:
     print("finished-walk\nproof.png\ncovered-after.txt\n../other\nprivate.txt")
+    if os.environ.get("FAILURE_EVIDENCE"): print("missing.png\nmissing.xml")
 elif args[:4] == ["exec-out", "run-as", "com.goreecloud.gallery", "cat"]:
     name = args[4]
     if name == "files/shots/finished-walk":
@@ -27,6 +28,8 @@ elif args[:4] == ["exec-out", "run-as", "com.goreecloud.gallery", "cat"]:
         print("synthetic image")
     elif name == "files/shots/covered-after.txt":
         print("30")
+    elif name in ("files/shots/missing.png", "files/shots/missing.xml"):
+        print("failure evidence")
     else:
         sys.exit(1)
 elif args and args[0] == "pull":
@@ -67,6 +70,14 @@ class WalkEvidence(unittest.TestCase):
     def test_junit_alone_cannot_pass_a_wrong_marker(self):
         result, _, _ = self.run_walk(MARKER="invented")
         self.assertNotEqual(0, result.returncode)
+
+    def test_failure_evidence_is_named_for_the_test(self):
+        result, _, files = self.run_walk(JUNIT="FAILURES!!!", FAILURE_EVIDENCE="1")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("missing-walk.png", files)
+        self.assertIn("missing-walk.xml", files)
+        self.assertNotIn("missing.png", files)
+        self.assertNotIn("missing.xml", files)
 
     def test_physical_device_is_not_touched(self):
         result, calls, _ = self.run_walk(HARDWARE="qcom")

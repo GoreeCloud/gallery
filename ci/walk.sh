@@ -50,6 +50,11 @@ for test in "${tests[@]}"; do
   # A skipped test also counts as OK for Android, so each test has to say that it reached its end.
   if grep -q '^OK (' walk.txt && grep -qx 'The test reached its end' "screens/finished-${test#*#}" 2>/dev/null; then echo "PASSED  $test"; else
     echo "FAILED  $test"; bad=1
+    # Each test uses the same failure names. Keep earlier failure evidence
+    # rather than letting a later test overwrite it.
+    for ext in png xml; do
+      if [ -f "screens/missing.$ext" ]; then mv "screens/missing.$ext" "screens/missing-${test#*#}.$ext"; fi
+    done
     # The test phone holds only made-up photos, so its log can be kept.
     "${adb[@]}" logcat -d -t 6000 > "screens/log-${test#*#}.txt" 2>/dev/null || true
   fi

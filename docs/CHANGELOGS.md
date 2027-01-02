@@ -8,7 +8,8 @@ There is no release.
 - Play tries again after a video could not be played.
 - Security problems go to GoreeCloud Support, like those of every GoreeCloud app.
 - The check on every finished APK allows one to eight widgets. Gallery has three.
-- New tests use damaged files and a keyboard. The phone tests are prepared for Android 11, 13 and 17, but have not run there yet.
+- New tests use damaged files and a keyboard. Android 11, 13 and 17 are now part of the emulator matrix; Android 11 and 13 still need fixes before qualification.
+- Tabs carry their names on the focusable controls, and changes to the selection count are politely announced for screen readers. These changes await emulator qualification.
 
 ## Unreleased, 0.3.0-dev
 - Press and hold an album for a menu: pin, share, select, rename, change cover, move photos, archive, details and delete.

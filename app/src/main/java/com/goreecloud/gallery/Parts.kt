@@ -156,6 +156,8 @@ fun RowScope.PillItem(icon: ImageVector, label: String, onClick: () -> Unit, sel
     val ink = if (selected == true) Paint.onTint else Paint.text
     val act = if (selected == null) Modifier.clickable(role = Role.Button, onClick = onClick)
     else Modifier.selectable(selected, role = Role.Tab, onClick = onClick)
+        // The focused tab itself needs its name, not just a nested text node.
+        .semantics { contentDescription = label }
     Column(
         Modifier.weight(1f).clip(RoundedCornerShape(30.dp)).background(if (selected == true) Paint.tint else Color.Transparent)
             .then(act).heightIn(min = 60.dp).padding(vertical = 6.dp),
