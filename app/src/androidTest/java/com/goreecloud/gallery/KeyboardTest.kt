@@ -27,7 +27,10 @@ class KeyboardTest : Stage() {
         repeat(most) { focused().let { if (text in it) return; seen += it }; device.pressKeyCode(KeyEvent.KEYCODE_TAB, if (back) KeyEvent.META_SHIFT_ON else 0); Thread.sleep(350) }
         shot("missing"); throw AssertionError("The keyboard never reached $text. It went to $seen")
     }
-    private fun shown(): String = find(By.descStartsWith("Photo, ")).contentDescription
+    private fun shown(): String = look(40) {
+        try { device.findObject(By.descStartsWith("Photo, "))?.contentDescription }
+        catch (_: androidx.test.uiautomator.StaleObjectException) { null }
+    } ?: throw AssertionError("No current photo description could be read")
     private fun changed(from: String) = assertNotNull("The photo stayed the same: $from", look { true.takeIf { runCatching { shown() != from }.getOrDefault(false) } })
 
     @Test fun withoutTouching() {
@@ -54,7 +57,7 @@ class KeyboardTest : Stage() {
 
         // Picking several photos.
         toward("Photo, "); type(KeyEvent.KEYCODE_SPACE); find(By.textStartsWith("1 selected"))
-        type(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_SPACE); find(By.textStartsWith("2 selected")); shot("k04-picked")
+        type(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_SPACE); selected(2); shot("k04-picked")
         type(KeyEvent.KEYCODE_SPACE); find(By.textStartsWith("1 selected")); type(KeyEvent.KEYCODE_BACK); find(By.text("Albums"))
 
         // The menu of an album.

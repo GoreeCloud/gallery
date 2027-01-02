@@ -27,9 +27,22 @@ for test in "${tests[@]}"; do
   # Each test starts like a new install.
   "${adb[@]}" shell pm clear com.goreecloud.gallery >/dev/null
   "${adb[@]}" shell am instrument -w -e class "com.goreecloud.gallery.$test" com.goreecloud.gallery.test/androidx.test.runner.AndroidJUnitRunner | tee walk.txt
-  "${adb[@]}" pull -q /sdcard/Android/data/com.goreecloud.gallery/files/shots/. screens >/dev/null 2>&1 || true
+  shots=/sdcard/Android/data/com.goreecloud.gallery/files/shots
+  "${adb[@]}" pull -q "$shots/." screens >/dev/null 2>&1 || true
+  # Android 11 blocks the shell from Android/data. The APK is debug-signed and
+  # the emulator-only guard above has passed; read only this test's own files
+  # under its package identity, including the same required finish marker.
+  if ! grep -qx 'The test reached its end' "screens/finished-${test#*#}" 2>/dev/null; then
+    while IFS= read -r name; do
+      case "$name" in ""|.|..|*[!a-zA-Z0-9._-]*) continue ;; esac
+      case "$name" in *.png|*.xml|finished-*) ;; *) continue ;; esac
+      if ! "${adb[@]}" exec-out run-as com.goreecloud.gallery cat "$shots/$name" > "screens/$name"; then
+        rm -f "screens/$name"
+      fi
+    done < <("${adb[@]}" shell run-as com.goreecloud.gallery ls -1 "$shots" 2>/dev/null | tr -d '\r')
+  fi
   # A skipped test also counts as OK for Android, so each test has to say that it reached its end.
-  if grep -q '^OK (' walk.txt && [ -f "screens/finished-${test#*#}" ]; then echo "PASSED  $test"; else
+  if grep -q '^OK (' walk.txt && grep -qx 'The test reached its end' "screens/finished-${test#*#}" 2>/dev/null; then echo "PASSED  $test"; else
     echo "FAILED  $test"; bad=1
     # The test phone holds only made-up photos, so its log can be kept.
     "${adb[@]}" logcat -d -t 6000 > "screens/log-${test#*#}.txt" 2>/dev/null || true
