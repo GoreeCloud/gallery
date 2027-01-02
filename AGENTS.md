@@ -13,7 +13,7 @@
 - An archived album stays out of Photos, Videos, Albums, widgets and the picker for other apps. Search still finds it, and the way back stays in sight.
 - What the person chose for an album is kept by its folder. A new name takes all of it along: order, pin, cover, hearts and widgets.
 - Every button has words for a screen reader, every page works with letters twice as large, and everything can be reached with a keyboard.
-- Tests run on Android 11, 13, 14, 16 and 17. What only newer versions can do needs a check of the version and a test of what older ones do instead.
+- Hosted tests run on Android 14 and 16. What only newer versions can do needs a check of the version and a test of what older ones do instead.
 - Other people can see a home screen. A new widget stays covered until a tap, and an app has one to eight widgets.
 - Widgets use Android's own service without another library. Glance would bring network-state and wake permissions.
 - Never write cryptography. Never log file names, places or pictures.

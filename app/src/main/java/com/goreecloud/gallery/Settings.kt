@@ -353,7 +353,7 @@ private val FIXES = listOf(
 )
 
 private val NEWS = listOf(
-    "0.3.1" to "A keyboard works in photos and albums. Gallery says so when a frame of a video can’t be saved. Tested on Android 11, 13, 14, 16 and 17, and with damaged files.",
+    "0.3.1" to "A keyboard works in photos and albums. Gallery says so when a frame of a video can’t be saved. Play tries again after a video could not be played.",
     "0.3.0" to "Press and hold an album to pin, share, rename, archive, move or delete it. Keep holding and drag to put it in another place.",
     "0.2.0" to "Three widgets for your home screen: On This Day, Album Frame and Favorites. A new widget stays covered until you tap it.",
     "0.1.1" to "Large libraries stay quick. Moving thousands of photos works in parts. A favorite stays a favorite in a new album. Very large text fits on every page.",

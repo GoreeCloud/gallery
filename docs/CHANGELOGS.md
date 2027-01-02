@@ -8,7 +8,7 @@ There is no release.
 - Play tries again after a video could not be played.
 - Security problems go to GoreeCloud Support, like those of every GoreeCloud app.
 - The check on every finished APK allows one to eight widgets. Gallery has three.
-- Every phone test also runs on Android 11, 13 and 17. New tests use damaged files and a keyboard.
+- New tests use damaged files and a keyboard. The phone tests are prepared for Android 11, 13 and 17, but have not run there yet.
 
 ## Unreleased, 0.3.0-dev
 - Press and hold an album for a menu: pin, share, select, rename, change cover, move photos, archive, details and delete.

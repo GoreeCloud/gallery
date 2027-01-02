@@ -6,7 +6,7 @@ A native Android gallery for viewing, finding, organizing and safely sharing the
 
 It is free and open source, and it needs no account. There are no ads, trackers or paid features.
 
-> **In development.** The first version can be built and is tested on emulators with Android 11 to 17 and made-up pictures. There is no release yet. [What works](docs/IMPLEMENTED%20FEATURES.md) and what does not is listed honestly.
+> **In development.** The first version can be built and is tested on emulators with Android 14 and 16 and made-up pictures. There is no release yet. [What works](docs/IMPLEMENTED%20FEATURES.md) and what does not is listed honestly.
 
 ## What works now
 

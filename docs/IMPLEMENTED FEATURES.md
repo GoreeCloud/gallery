@@ -1,6 +1,6 @@
 # Implemented features
 
-Version 0.3.1-dev, in development. The walk-through runs on test phones with Android 11, 13, 14, 16 and 17. There is no release.
+Version 0.3.1-dev, in development. The walk-through runs on test phones with Android 14 and 16. Android 11 to 13, 15 and 17 are not tested. There is no release.
 
 | Feature | How it is tested | Known limits |
 | --- | --- | --- |
