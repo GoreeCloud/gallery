@@ -79,6 +79,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -317,7 +318,7 @@ fun ZoomPicture(uri: Uri, version: Long, words: String, onTap: () -> Unit, onUp:
         if (sharp) AsyncImage(remember(uri, version) { picture(context, uri, version, 4096) }, null, look, contentScale = ContentScale.Fit)
         if (broken) Column(Modifier.align(Alignment.Center).padding(36.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
             Text("Gallery can’t open this photo", color = Paint.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text("The file may be damaged, or your phone may not know this kind of photo. Gallery did not change it.", color = Paint.soft, fontSize = 16.sp, lineHeight = 24.sp)
+            Text("The file may be damaged, or your phone may not know this kind of photo. Gallery did not change it.", color = Paint.soft, fontSize = 16.sp, lineHeight = 24.sp, textAlign = TextAlign.Center)
         }
     }
 }

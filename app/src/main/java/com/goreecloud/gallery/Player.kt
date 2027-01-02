@@ -189,7 +189,7 @@ fun PlayerPage(
             problem?.let {
                 Column(Modifier.background(Color.Black).padding(28.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
                     Text(it, color = Paint.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text("The file may be damaged, or your phone may not know this kind of video.", color = Paint.soft, fontSize = 16.sp)
+                    Text("The file may be damaged, or your phone may not know this kind of video.", color = Paint.soft, fontSize = 16.sp, lineHeight = 24.sp, textAlign = TextAlign.Center)
                 }
             }
         }

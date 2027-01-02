@@ -22,9 +22,9 @@ class KeyboardTest : Stage() {
     private fun words(part: UiObject2): String = listOfNotNull(part.text, part.contentDescription).joinToString(" ") + part.children.joinToString("") { " " + words(it) }
     private fun focused(): String = look(5) { runCatching { device.findObject(By.focused(true).pkg(app.packageName))?.let(::words) }.getOrNull() }.orEmpty()
     /** Presses a key until the part with these words has the focus. */
-    private fun toward(text: String, key: Int = KeyEvent.KEYCODE_TAB, most: Int = 40) {
+    private fun toward(text: String, back: Boolean = false, most: Int = 40) {
         val seen = ArrayList<String>()
-        repeat(most) { focused().let { if (text in it) return; seen += it }; type(key) }
+        repeat(most) { focused().let { if (text in it) return; seen += it }; device.pressKeyCode(KeyEvent.KEYCODE_TAB, if (back) KeyEvent.META_SHIFT_ON else 0); Thread.sleep(350) }
         shot("missing"); throw AssertionError("The keyboard never reached $text. It went to $seen")
     }
     private fun shown(): String = find(By.descStartsWith("Photo, ")).contentDescription
@@ -60,7 +60,9 @@ class KeyboardTest : Stage() {
         // The menu of an album.
         toward("Albums", most = 80); type(KeyEvent.KEYCODE_ENTER); find(By.text("Lakeshore"))
         toward("Lakeshore"); type(KeyEvent.KEYCODE_SPACE); find(By.text("Share")); shot("k05-menu")
-        toward("Archive", most = 12); toward("Pin", most = 12); type(KeyEvent.KEYCODE_ENTER); find(By.desc("Pinned")); shot("k06-pinned")
+        toward("Delete album", most = 12); repeat(4) { type(KeyEvent.KEYCODE_TAB) }; type(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertTrue("The keyboard got behind the menu: ${focused()}", "Delete album" in focused())
+        toward("Pin", back = true, most = 12); type(KeyEvent.KEYCODE_ENTER); find(By.desc("Pinned")); shot("k06-pinned")
         finished("withoutTouching")
     }
 }

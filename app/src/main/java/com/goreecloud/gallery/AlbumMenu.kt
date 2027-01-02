@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -174,6 +175,7 @@ fun AlbumMenu(hold: AlbumHold, archived: Boolean, close: () -> Unit, act: (Strin
     BackHandler(onBack = close)
     val keys = LocalInputModeManager.current
     val focus = remember { FocusRequester() }
+    // A keyboard starts in the menu and stays there until it closes. Behind it, nobody could see where they are.
     LaunchedEffect(entry.key, keys.inputMode) { if (keys.inputMode == InputMode.Keyboard) runCatching { focus.requestFocus() } }
     val lock = entry.folder?.let(::nameLock)
     val insets = WindowInsets.safeDrawing
@@ -185,7 +187,7 @@ fun AlbumMenu(hold: AlbumHold, archived: Boolean, close: () -> Unit, act: (Strin
         Plate(entry, Modifier.clearAndSetSemantics { })
         Column(
             Modifier.graphicsLayer { val g = grow.value; alpha = g.coerceIn(0f, 1f); scaleX = .9f + .1f * g; scaleY = scaleX; transformOrigin = TransformOrigin(.5f, 0f) }
-                .shadow(24.dp, RoundedCornerShape(28.dp)).background(Paint.bar).semantics { paneTitle = entry.name + ", what you can do" }.focusRequester(focus).focusGroup().verticalScroll(rememberScrollState()).padding(8.dp),
+                .shadow(24.dp, RoundedCornerShape(28.dp)).background(Paint.bar).semantics { paneTitle = entry.name + ", what you can do" }.focusRequester(focus).focusProperties { onExit = { cancelFocusChange() } }.focusGroup().verticalScroll(rememberScrollState()).padding(8.dp),
         ) {
             if (!archived) Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).height(IntrinsicSize.Min), Arrangement.spacedBy(6.dp)) {
                 Quick(Glyphs.Pin, if (entry.pinned) "Unpin" else "Pin") { act("pin") }
