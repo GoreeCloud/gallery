@@ -2,6 +2,7 @@
 package com.goreecloud.gallery
 
 import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiObject2
@@ -20,7 +21,22 @@ class KeyboardTest : Stage() {
 
     private fun type(vararg keys: Int) = keys.forEach { device.pressKeyCode(it); Thread.sleep(350) }
     private fun words(part: UiObject2): String = listOfNotNull(part.text, part.contentDescription).joinToString(" ") + part.children.joinToString("") { " " + words(it) }
-    private fun focused(): String = look(5) { runCatching { device.findObject(By.focused(true).pkg(app.packageName))?.let(::words) }.getOrNull() }.orEmpty()
+    private fun focusWords(part: AccessibilityNodeInfo): String {
+        if (!part.refresh() || !part.isVisibleToUser) return ""
+        return (listOfNotNull(part.text, part.contentDescription).joinToString(" ") + (0 until part.childCount).joinToString("") { index ->
+            " " + (part.getChild(index)?.let(::focusWords).orEmpty())
+        }).trim()
+    }
+    private fun focused(): String = look(5) {
+        // UiAutomator can cache an old focused node. Read the actual input focus, not accessibility
+        // focus or the mere presence of a button. The next Enter must still open the expected page.
+        runCatching {
+            val node = tools.uiAutomation.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            val actual = node?.takeIf { it.packageName?.toString() == app.packageName && it.refresh() && it.isFocused }?.let(::focusWords)
+            actual?.takeIf { it.isNotBlank() }
+                ?: device.findObject(By.focused(true).pkg(app.packageName))?.let(::words)?.trim()?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }.orEmpty()
     /** Presses a key until the part with these words has the focus. */
     private fun toward(text: String, back: Boolean = false, most: Int = 40) {
         val seen = ArrayList<String>()

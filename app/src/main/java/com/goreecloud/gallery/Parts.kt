@@ -154,9 +154,9 @@ fun BottomPill(modifier: Modifier = Modifier, content: @Composable RowScope.() -
 @Composable
 fun RowScope.PillItem(icon: ImageVector, label: String, onClick: () -> Unit, selected: Boolean? = null) {
     val ink = if (selected == true) Paint.onTint else Paint.text
-    val act = if (selected == null) Modifier.clickable(role = Role.Button, onClick = onClick)
-    else Modifier.selectable(selected, role = Role.Tab, onClick = onClick)
-        // The focused tab itself needs its name, not just a nested text node.
+    // The focused button or tab itself needs its name, not just a nested text node.
+    val act = (if (selected == null) Modifier.clickable(role = Role.Button, onClick = onClick)
+        else Modifier.selectable(selected, role = Role.Tab, onClick = onClick))
         .semantics { contentDescription = label }
     Column(
         Modifier.weight(1f).clip(RoundedCornerShape(30.dp)).background(if (selected == true) Paint.tint else Color.Transparent)

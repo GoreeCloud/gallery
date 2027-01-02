@@ -328,6 +328,9 @@ private fun PickedBar(vm: Model, modifier: Modifier, actions: @Composable androi
             val selection = if (vm.picked.isEmpty()) "Choose photos" else "%,d selected".format(vm.picked.size) + ", " + sizeText(vm.picked.sumOf { it.size })
             Text(
                 selection, Modifier.weight(1f).semantics {
+                    // Keep the name on the count node even when an older accessibility service
+                    // has not yet refreshed the Text property after a selection change.
+                    contentDescription = selection
                     liveRegion = LiveRegionMode.Polite
                 }, Paint.text, fontSize = 16.sp, fontWeight = Strong,
             )

@@ -165,17 +165,21 @@ abstract class Stage {
      * previous count after the visual selection changes, so refresh the real node. */
     protected fun selected(count: Int) {
         val words = "$count selected"
+        fun matches(value: CharSequence?): Boolean = value?.toString()?.let { it == words || it.startsWith("$words,") } == true
         val ready = look(100) {
-            val fromDevice = try { device.findObject(By.textStartsWith(words))?.text }
-                catch (_: androidx.test.uiautomator.StaleObjectException) { null }
-            if (fromDevice != null && (fromDevice == words || fromDevice.startsWith("$words,"))) true
+            val fromDevice = try {
+                listOf(By.textStartsWith(words), By.descStartsWith(words)).any { selector ->
+                    device.findObject(selector)?.let { matches(it.text) || matches(it.contentDescription) } == true
+                }
+            } catch (_: androidx.test.uiautomator.StaleObjectException) { false }
+            if (fromDevice) true
             else {
                 val root = tools.uiAutomation.rootInActiveWindow
                 val found = root?.findAccessibilityNodeInfosByText("selected").orEmpty()
-                val matches = found.any { node ->
-                    node.refresh() && node.isVisibleToUser && node.text?.toString()?.let { it == words || it.startsWith("$words,") } == true
+                val present = found.any { node ->
+                    node.refresh() && node.isVisibleToUser && (matches(node.text) || matches(node.contentDescription))
                 }
-                true.takeIf { matches }
+                true.takeIf { present }
             }
         }
         if (ready == null) { shot("missing"); throw AssertionError("The screen reader could not read $words") }
