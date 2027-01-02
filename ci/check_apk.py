@@ -50,8 +50,8 @@ def problems(tree: str) -> list[str]:
             found.append("Gallery must not look for other apps")
         if kind == "application" and a.get("usesCleartextTraffic") != "false":
             found.append("Plain web traffic is not switched off")
-    if not 1 <= widgets <= 5:
-        found.append(f"An app has one to five widgets, not {widgets}")
+    if not 1 <= widgets <= 8:
+        found.append(f"An app has one to eight widgets, not {widgets}")
     return found
 
 

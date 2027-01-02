@@ -17,13 +17,13 @@ class AccessTest : Stage() {
     /** The first question of Android, answered with [answer]. */
     private fun ask(button: String, answer: String) {
         open(); tap(button)
-        answer(answer, sign = "don.t allow")
+        answer(answer, sign = "don.t allow|deny")
     }
 
     private fun setup() { find(By.text("Which albums belong in Photos?")); tap("Continue"); find(By.text("Show me three short tips")).click(); tap("Open my photos") }
 
     @Test fun withoutAnyPhotos() {
-        ask("Show my photos", "don.t allow")
+        ask("Show my photos", "don.t allow|deny")
         find(By.text("Not now")).click()
         find(By.textContains("see any albums yet")); shot("a1-no-albums"); setup()
         find(By.text("Gallery can\u2019t see your photos yet")); shot("a2-no-access")

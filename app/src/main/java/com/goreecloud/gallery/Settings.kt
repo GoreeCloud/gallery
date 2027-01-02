@@ -55,6 +55,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 const val REPOSITORY = "https://github.com/GoreeCloud/gallery"
+/** Security problems of every GoreeCloud app go to Support. Until it runs, this private form takes them. */
+const val SECURITY = "https://github.com/GoreeCloud/support/security/advisories/new"
 
 /** Gallery can't go online. This asks another app, usually the browser, to open a page. */
 fun openPage(context: Context, address: String): Boolean =
@@ -145,7 +147,7 @@ fun SettingsPage(name: String, vm: Model, go: (String) -> Unit, onBack: () -> Un
             Group("Tell us") {
                 SettingRow("Report a bug", "You see everything before it leaves", Glyphs.Bug, { go("report") })
                 SettingRow("Suggest a feature or send feedback", "Opens GitHub in your browser", Glyphs.Github, { if (!openPage(context, "$REPOSITORY/issues/new?title=Idea%3A%20")) vm.say("No app can open web pages") })
-                SettingRow("Report a security problem", "Private, not public", Glyphs.Lock, { if (!openPage(context, "$REPOSITORY/security/advisories/new")) vm.say("No app can open web pages") })
+                SettingRow("Report a security problem", "Private, for GoreeCloud Support. Needs a GitHub account", Glyphs.Lock, { if (!openPage(context, SECURITY)) vm.say("No app can open web pages") })
             }
         }
         "help" -> Questions("Help", HELP, onBack)
@@ -337,6 +339,7 @@ private val HELP = listOf(
     "Where is an archived album?" to "At the end of Albums, under Archived. It stays out of Photos, Videos, Albums and widgets, but nothing was moved or deleted. Press and hold it there to bring it back.",
     "How do I add a widget?" to "Press and hold an empty place on your home screen, choose Widgets, then Gallery. To change one later, press and hold it.",
     "Why is my widget covered?" to "Other people can see your home screen, so a new widget shows no photos until you tap it. After a minute or two it covers itself again. You can choose Always show photos when you add or change it.",
+    "Can I use a keyboard?" to "Yes. Arrows and Tab move around, Enter opens, and Space picks a photo or opens the menu of an album. In a photo, left and right show the next one, Enter makes it larger, I shows the details, F gives it a heart and Delete moves it to Trash.",
     "Can Gallery go online?" to "No. It does not have Android’s internet permission. Pages on GitHub open in your browser.",
     "Do photos I share show where I was?" to "On Android 12 and newer, the other app gets a view of your photo without the place in it. Android 11 can’t do that, so Gallery warns you there. The date and the phone model can still be in the file.",
 )
@@ -350,6 +353,7 @@ private val FIXES = listOf(
 )
 
 private val NEWS = listOf(
+    "0.3.1" to "A keyboard works in photos and albums. Gallery says so when a frame of a video can’t be saved. Play tries again after a video could not be played.",
     "0.3.0" to "Press and hold an album to pin, share, rename, archive, move or delete it. Keep holding and drag to put it in another place.",
     "0.2.0" to "Three widgets for your home screen: On This Day, Album Frame and Favorites. A new widget stays covered until you tap it.",
     "0.1.1" to "Large libraries stay quick. Moving thousands of photos works in parts. A favorite stays a favorite in a new album. Very large text fits on every page.",

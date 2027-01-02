@@ -512,7 +512,7 @@ private fun AlbumCard(entry: AlbumEntry, modifier: Modifier, hole: Boolean = fal
         return
     }
     Column(
-        modifier.clip(shape)
+        modifier.clip(shape).onSpace { onHold() }
             .then(if (press) Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "What you can do", onLongClick = { onHold() }, onClick = onClick) else Modifier.clickable(role = Role.Button, onClick = onClick))
             .semantics { if (!press) onLongClick("What you can do") { onHold() }; if (actions.isNotEmpty()) customActions = actions },
     ) {
@@ -692,7 +692,7 @@ fun PlayFor(vm: Model, part: List<String>, back: () -> Unit) {
         { share(listOf(item)) }, { vm.moveToTrash(listOf(item)) },
         { picture, at ->
             val name = item.name.substringBeforeLast('.') + "_" + lengthText(at).replace(':', '-') + ".jpg"
-            vm.say(if (vm.library.savePicture(picture, name)) "Saved in the Gallery album" else "This frame could not be saved")
+            vm.say(if (picture != null && vm.library.savePicture(picture, name)) "Saved in the Gallery album" else "This frame could not be saved")
         },
     )
 }

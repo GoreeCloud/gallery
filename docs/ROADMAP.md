@@ -20,7 +20,7 @@ Gallery is not called stable before all of these pass.
 4. The finished APK does not contain the internet permission.
 5. Works when only some photos are allowed.
 6. Updates from the previous version without losing tags, albums or private photos.
-7. Has one to five finished widgets, the setup wizard and interactive tips.
+7. Has one to eight finished widgets, the setup wizard and interactive tips.
 8. Real screens match the approved drawings in light and dark, compared by screenshot.
 9. Passes TalkBack, large text, keyboard and reduced motion checks.
 10. The complete Settings, support and About sections are present and tested.
@@ -28,6 +28,6 @@ Gallery is not called stable before all of these pass.
 | Document control | Value |
 | --- | --- |
 | Status | In development |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.4 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-26T08:39:41+00:00 |
+| Last edited | 2027-01-02T00:15:27+00:00 |

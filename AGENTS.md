@@ -12,8 +12,9 @@
 - Android answers at most 2,000 items in one question. Ask in parts, and report honestly when only a part was done.
 - An archived album stays out of Photos, Videos, Albums, widgets and the picker for other apps. Search still finds it, and the way back stays in sight.
 - What the person chose for an album is kept by its folder. A new name takes all of it along: order, pin, cover, hearts and widgets.
-- Every button has words for a screen reader, and every page works with letters twice as large.
-- Other people can see a home screen. A new widget stays covered until a tap, and an app has one to five widgets.
+- Every button has words for a screen reader, every page works with letters twice as large, and everything can be reached with a keyboard.
+- Hosted tests run on Android 14 and 16. What only newer versions can do needs a check of the version and a test of what older ones do instead.
+- Other people can see a home screen. A new widget stays covered until a tap, and an app has one to eight widgets.
 - Widgets use Android's own service without another library. Glance would bring network-state and wake permissions.
 - Never write cryptography. Never log file names, places or pictures.
 - Private photos never appear in widgets, recent apps, search, notifications or logs.
@@ -33,6 +34,6 @@ A new or updated library needs its checksum in `gradle/verification-metadata.xml
 | Document control | Value |
 | --- | --- |
 | Status | In development |
-| Internal document revision | rev.5 |
+| Internal document revision | rev.6 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-26T11:36:36+00:00 |
+| Last edited | 2027-01-02T00:15:27+00:00 |

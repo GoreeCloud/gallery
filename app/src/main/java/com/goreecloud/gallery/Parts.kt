@@ -42,6 +42,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -91,6 +96,11 @@ object Paint {
     val onTint @Composable get() = MaterialTheme.colorScheme.onPrimaryContainer
     val danger @Composable get() = MaterialTheme.colorScheme.error
     val onDanger @Composable get() = MaterialTheme.colorScheme.onError
+}
+
+/** The space bar does what holding a finger does. */
+fun Modifier.onSpace(act: (() -> Unit)?): Modifier = if (act == null) this else onPreviewKeyEvent { e ->
+    (e.key == Key.Spacebar).also { if (it && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) act() }
 }
 
 @Composable
