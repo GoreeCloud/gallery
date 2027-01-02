@@ -39,7 +39,10 @@ abstract class Stage {
     protected val tools = InstrumentationRegistry.getInstrumentation()
     protected val app = tools.targetContext
     protected val device = UiDevice.getInstance(tools)
-    protected val shots = File(app.getExternalFilesDir(null), "shots")
+    // On Android 11 even the debug app identity may not be able to read the
+    // emulated external storage from an adb run-as process. Keep test evidence
+    // in private app storage on this version and export it through run-as.
+    protected val shots = File(if (android.os.Build.VERSION.SDK_INT == 30) app.filesDir else app.getExternalFilesDir(null), "shots")
     protected val made = ArrayList<Uri>()
     private val copied = ArrayList<String>()
     protected var ready = false; private set
