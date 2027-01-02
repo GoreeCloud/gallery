@@ -85,6 +85,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -323,9 +325,14 @@ fun rememberShare(vm: Model): (List<Media>) -> Unit {
 private fun PickedBar(vm: Model, modifier: Modifier, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     Column(modifier.widthIn(max = 520.dp).shadow(14.dp, RoundedCornerShape(36.dp)).background(Paint.bar).padding(6.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            val selection = if (vm.picked.isEmpty()) "Choose photos" else "%,d selected".format(vm.picked.size) + ", " + sizeText(vm.picked.sumOf { it.size })
             Text(
-                if (vm.picked.isEmpty()) "Choose photos" else "%,d selected".format(vm.picked.size) + ", " + sizeText(vm.picked.sumOf { it.size }),
-                Modifier.weight(1f), Paint.text, fontSize = 16.sp, fontWeight = Strong,
+                selection, Modifier.weight(1f).semantics {
+                    // Keep the name on the count node even when an older accessibility service
+                    // has not yet refreshed the Text property after a selection change.
+                    contentDescription = selection
+                    liveRegion = LiveRegionMode.Polite
+                }, Paint.text, fontSize = 16.sp, fontWeight = Strong,
             )
             RoundButton(Glyphs.Close, "Stop selecting", { vm.picked = emptyList(); vm.newAlbum = null })
         }

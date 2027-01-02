@@ -2,6 +2,7 @@
 package com.goreecloud.gallery
 
 import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiObject2
@@ -20,14 +21,32 @@ class KeyboardTest : Stage() {
 
     private fun type(vararg keys: Int) = keys.forEach { device.pressKeyCode(it); Thread.sleep(350) }
     private fun words(part: UiObject2): String = listOfNotNull(part.text, part.contentDescription).joinToString(" ") + part.children.joinToString("") { " " + words(it) }
-    private fun focused(): String = look(5) { runCatching { device.findObject(By.focused(true).pkg(app.packageName))?.let(::words) }.getOrNull() }.orEmpty()
+    private fun focusWords(part: AccessibilityNodeInfo): String {
+        if (!part.refresh() || !part.isVisibleToUser) return ""
+        return (listOfNotNull(part.text, part.contentDescription).joinToString(" ") + (0 until part.childCount).joinToString("") { index ->
+            " " + (part.getChild(index)?.let(::focusWords).orEmpty())
+        }).trim()
+    }
+    private fun focused(): String = look(5) {
+        // UiAutomator can cache an old focused node. Read the actual input focus, not accessibility
+        // focus or the mere presence of a button. The next Enter must still open the expected page.
+        runCatching {
+            val node = tools.uiAutomation.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            val actual = node?.takeIf { it.packageName?.toString() == app.packageName && it.refresh() && it.isFocused }?.let(::focusWords)
+            actual?.takeIf { it.isNotBlank() }
+                ?: device.findObject(By.focused(true).pkg(app.packageName))?.let(::words)?.trim()?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }.orEmpty()
     /** Presses a key until the part with these words has the focus. */
     private fun toward(text: String, back: Boolean = false, most: Int = 40) {
         val seen = ArrayList<String>()
         repeat(most) { focused().let { if (text in it) return; seen += it }; device.pressKeyCode(KeyEvent.KEYCODE_TAB, if (back) KeyEvent.META_SHIFT_ON else 0); Thread.sleep(350) }
         shot("missing"); throw AssertionError("The keyboard never reached $text. It went to $seen")
     }
-    private fun shown(): String = find(By.descStartsWith("Photo, ")).contentDescription
+    private fun shown(): String = look(40) {
+        try { device.findObject(By.descStartsWith("Photo, "))?.contentDescription }
+        catch (_: androidx.test.uiautomator.StaleObjectException) { null }
+    } ?: throw AssertionError("No current photo description could be read")
     private fun changed(from: String) = assertNotNull("The photo stayed the same: $from", look { true.takeIf { runCatching { shown() != from }.getOrDefault(false) } })
 
     @Test fun withoutTouching() {
@@ -54,10 +73,12 @@ class KeyboardTest : Stage() {
 
         // Picking several photos.
         toward("Photo, "); type(KeyEvent.KEYCODE_SPACE); find(By.textStartsWith("1 selected"))
-        type(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_SPACE); find(By.textStartsWith("2 selected")); shot("k04-picked")
+        type(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_SPACE); selected(2); shot("k04-picked")
         type(KeyEvent.KEYCODE_SPACE); find(By.textStartsWith("1 selected")); type(KeyEvent.KEYCODE_BACK); find(By.text("Albums"))
 
         // The menu of an album.
+        // A tab must expose the label on the focusable control, even on Android 11.
+        for (name in listOf("Photos", "Videos", "Albums", "Trash")) find(By.desc(name))
         toward("Albums", most = 80); type(KeyEvent.KEYCODE_ENTER); find(By.text("Lakeshore"))
         toward("Lakeshore"); type(KeyEvent.KEYCODE_SPACE); find(By.text("Share")); shot("k05-menu")
         toward("Delete album", most = 12); repeat(4) { type(KeyEvent.KEYCODE_TAB) }; type(KeyEvent.KEYCODE_DPAD_DOWN)

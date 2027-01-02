@@ -39,7 +39,10 @@ abstract class Stage {
     protected val tools = InstrumentationRegistry.getInstrumentation()
     protected val app = tools.targetContext
     protected val device = UiDevice.getInstance(tools)
-    protected val shots = File(app.getExternalFilesDir(null), "shots")
+    // On Android 11 even the debug app identity may not be able to read the
+    // emulated external storage from an adb run-as process. Keep test evidence
+    // in private app storage on this version and export it through run-as.
+    protected val shots = File(if (android.os.Build.VERSION.SDK_INT == 30) app.filesDir else app.getExternalFilesDir(null), "shots")
     protected val made = ArrayList<Uri>()
     private val copied = ArrayList<String>()
     protected var ready = false; private set
@@ -80,10 +83,21 @@ abstract class Stage {
 
     /** Photos that belong to nobody, as if a camera app that is gone had made them. The app can't see these by itself. */
     protected fun strangers(vararg pictures: String) = pictures.forEachIndexed { i, picture ->
-        val from = File(shots, "stranger.jpg").apply { outputStream().use { source(picture)!!.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
+        // Android 11 keeps even the shell outside another app's Android/data.
+        // Stage a non-media temporary file in shared Android/media on that version,
+        // then let shell copy it so the final photo does not belong to Gallery.
+        val stage = if (android.os.Build.VERSION.SDK_INT == 30) app.externalMediaDirs.first() else shots
+        check(stage.isDirectory || stage.mkdirs())
+        val from = File.createTempFile("gallery-stranger-", ".bin", stage)
         val to = "/storage/emulated/0/DCIM/Camera/Gallery_test_$i.jpg"
-        shell("mkdir -p /storage/emulated/0/DCIM/Camera"); shell("cp ${from.path} $to"); from.delete()
         copied += to
+        try {
+            from.outputStream().use { check(source(picture)!!.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(from.readBytes()).joinToString("") { "%02x".format(it) }
+            shell("mkdir -p /storage/emulated/0/DCIM/Camera")
+            shell("cp ${from.path} $to")
+            assertEquals("Shell did not copy the prepared foreign photo", digest, shell("sha256sum $to").trim().substringBefore(' '))
+        } finally { from.delete() }
         shell("content call --uri content://media --method scan_file --arg $to")
     }.also {
         val listed = look(60) { shell("content query --uri content://media/external/images/media --projection _id").lines().count { it.startsWith("Row") }.takeIf { it == pictures.size } }
@@ -147,6 +161,29 @@ abstract class Stage {
     /** A slow test phone can say that its own system is late. That says nothing about Gallery, and it covers the app. */
     private fun calm() { if (device.hasObject(By.textContains("isn't responding"))) device.findObject(By.text("Wait"))?.click() }
     protected fun find(what: BySelector): UiObject2 = look(100) { calm(); device.findObject(what) } ?: run { shot("missing"); throw AssertionError("Not on the screen: $what") }
+    /** Read the count through accessibility. Older UiAutomator may still hold the
+     * previous count after the visual selection changes, so refresh the real node. */
+    protected fun selected(count: Int) {
+        val words = "$count selected"
+        fun matches(value: CharSequence?): Boolean = value?.toString()?.let { it == words || it.startsWith("$words,") } == true
+        val ready = look(100) {
+            val fromDevice = try {
+                listOf(By.textStartsWith(words), By.descStartsWith(words)).any { selector ->
+                    device.findObject(selector)?.let { matches(it.text) || matches(it.contentDescription) } == true
+                }
+            } catch (_: androidx.test.uiautomator.StaleObjectException) { false }
+            if (fromDevice) true
+            else {
+                val root = tools.uiAutomation.rootInActiveWindow
+                val found = root?.findAccessibilityNodeInfosByText("selected").orEmpty()
+                val present = found.any { node ->
+                    node.refresh() && node.isVisibleToUser && (matches(node.text) || matches(node.contentDescription))
+                }
+                true.takeIf { present }
+            }
+        }
+        if (ready == null) { shot("missing"); throw AssertionError("The screen reader could not read $words") }
+    }
     protected fun tap(text: String) = find(By.text(text)).click()
     protected fun reach(text: String): UiObject2 {
         repeat(6) { if (look(3) { device.findObject(By.text(text)) } == null) device.findObject(By.scrollable(true))?.apply { setGestureMarginPercentage(.22f) }?.scroll(Direction.DOWN, .6f) }
@@ -161,6 +198,7 @@ abstract class Stage {
     protected fun shot(name: String) {
         device.waitForIdle(1500); Thread.sleep(700)
         device.takeScreenshot(File(shots, "$name.png"))
+        if (name == "missing") runCatching { device.dumpWindowHierarchy(File(shots, "$name.xml")) }
         checkNames(name)
     }
 

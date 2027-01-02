@@ -51,7 +51,7 @@ class WalkTest : Stage() {
         // Several photos.
         find(By.text("Today")); photos()[0].longClick()
         find(By.textStartsWith("1 selected")); photos()[2].click()
-        find(By.textStartsWith("2 selected")); shot("12-selected")
+        selected(2); shot("12-selected")
         val before = count()
         tap("Trash"); allow(); find(By.text("Moved 2 items to Trash")); assertEquals(before - 2, count())
 
