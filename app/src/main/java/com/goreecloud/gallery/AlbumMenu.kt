@@ -6,6 +6,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -52,6 +53,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -59,11 +62,13 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -167,6 +172,9 @@ fun AlbumMenu(hold: AlbumHold, archived: Boolean, close: () -> Unit, act: (Strin
     val grow = remember(entry.key) { Animatable(0f) }
     LaunchedEffect(entry.key) { grow.animateTo(1f, spring(dampingRatio = .82f, stiffness = 500f)) }
     BackHandler(onBack = close)
+    val keys = LocalInputModeManager.current
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(entry.key, keys.inputMode) { if (keys.inputMode == InputMode.Keyboard) runCatching { focus.requestFocus() } }
     val lock = entry.folder?.let(::nameLock)
     val insets = WindowInsets.safeDrawing
     Box(
@@ -177,7 +185,7 @@ fun AlbumMenu(hold: AlbumHold, archived: Boolean, close: () -> Unit, act: (Strin
         Plate(entry, Modifier.clearAndSetSemantics { })
         Column(
             Modifier.graphicsLayer { val g = grow.value; alpha = g.coerceIn(0f, 1f); scaleX = .9f + .1f * g; scaleY = scaleX; transformOrigin = TransformOrigin(.5f, 0f) }
-                .shadow(24.dp, RoundedCornerShape(28.dp)).background(Paint.bar).semantics { paneTitle = entry.name + ", what you can do" }.verticalScroll(rememberScrollState()).padding(8.dp),
+                .shadow(24.dp, RoundedCornerShape(28.dp)).background(Paint.bar).semantics { paneTitle = entry.name + ", what you can do" }.focusRequester(focus).focusGroup().verticalScroll(rememberScrollState()).padding(8.dp),
         ) {
             if (!archived) Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).height(IntrinsicSize.Min), Arrangement.spacedBy(6.dp)) {
                 Quick(Glyphs.Pin, if (entry.pinned) "Unpin" else "Pin") { act("pin") }

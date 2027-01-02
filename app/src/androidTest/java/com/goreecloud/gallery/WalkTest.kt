@@ -8,6 +8,7 @@ import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -92,11 +93,23 @@ class WalkTest : Stage() {
 
     /** The view that other apps get has no place in it, while the photo itself keeps it. */
     @Test fun sharedPhotosLoseTheirPlace() {
+        if (android.os.Build.VERSION.SDK_INT < 31) { olderPhonesAskFirst(); return }
         val hidden = MediaStore.getRedactedUri(app.contentResolver, made.first())
         assertNotNull(hidden)
         assertNull(app.contentResolver.openInputStream(hidden!!)!!.use { ExifInterface(it).latLong })
         assertNotNull(app.contentResolver.openInputStream(made.first())!!.use { ExifInterface(it).latLong })
         assertTrue(Library.hidesPlace)
+        finished("sharedPhotosLoseTheirPlace")
+    }
+
+    /** Android 11 can't take the place out. Nothing may leave before the person has read that. */
+    private fun olderPhonesAskFirst() {
+        assertFalse(Library.hidesPlace)
+        (app.applicationContext as GalleryApp).choices.change { it.copy(setupDone = true) }
+        open(); photos()[0].click(); tap("Share")
+        find(By.text("Photos can show where they were taken")); shot("32-share-warning")
+        assertEquals("Something left before the answer", app.packageName, device.currentPackageName)
+        tap("Cancel"); find(By.desc("Show details"))
         finished("sharedPhotosLoseTheirPlace")
     }
 }

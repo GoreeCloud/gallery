@@ -9,7 +9,11 @@ case "$("${adb[@]}" shell getprop ro.hardware | tr -d '\r')" in
 esac
 folder=$1; shift
 tests=("$@")
-[ $# -gt 0 ] || tests=(WalkTest#walk WalkTest#sharedPhotosLoseTheirPlace AccessTest#withoutAnyPhotos AccessTest#withOnlySomePhotos LargeTextTest#everyPageAtTwiceTheSize LargeJobTest#restoringMoreThanOneQuestionHolds WidgetTest#everyWidgetInEverySize WidgetTest#coveringAndTaps WidgetTest#addingOne WidgetAccessTest#withoutAccess AlbumTest#menuInEveryLook AlbumTest#orderPinsAndCovers AlbumTest#archiveRenameAndDelete)
+[ $# -gt 0 ] || tests=(WalkTest#walk WalkTest#sharedPhotosLoseTheirPlace AccessTest#withoutAnyPhotos AccessTest#withOnlySomePhotos LargeTextTest#everyPageAtTwiceTheSize LargeJobTest#restoringMoreThanOneQuestionHolds WidgetTest#everyWidgetInEverySize WidgetTest#coveringAndTaps WidgetTest#addingOne WidgetAccessTest#withoutAccess AlbumTest#menuInEveryLook AlbumTest#orderPinsAndCovers AlbumTest#archiveRenameAndDelete KeyboardTest#withoutTouching DamagedTest#oddFiles)
+# Allowing only some photos came with Android 14. Older phones have no such question.
+if [ $# -eq 0 ] && [ "$("${adb[@]}" shell getprop ro.build.version.sdk | tr -d '\r')" -lt 34 ]; then
+  kept=(); for test in "${tests[@]}"; do [ "$test" = AccessTest#withOnlySomePhotos ] || kept+=("$test"); done; tests=("${kept[@]}")
+fi
 "${adb[@]}" install -r "$(find "$folder" -name 'app-debug.apk' | head -1)" >/dev/null
 "${adb[@]}" install -r "$(find "$folder" -name 'app-debug-androidTest.apk' | head -1)" >/dev/null
 for setting in window_animation_scale transition_animation_scale animator_duration_scale; do

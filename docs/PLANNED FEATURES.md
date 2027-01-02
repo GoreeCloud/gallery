@@ -23,6 +23,7 @@ Everything here is planned and not built.
 | Trash | Days left on every item, restore one or all, and empty |
 | Private album | Encrypted on the phone, opened with the screen lock, with an encrypted export |
 | Places | A map drawn from country and city outlines inside the app |
+| Words and codes | Copy the words in a photo, and open a QR code in it, from the viewer and only on the phone. Comes with Private Search |
 | Other apps | Default photo viewer, photo picker for other apps, wallpaper, print and slideshow |
 | Widgets | Built: On This Day, Album Frame and Favorites. Photos in the planned private album never appear in them |
 | Settings | Grouped and searchable, with support center, FAQ, feedback, GitHub link, version, About, changelog and known issues |
@@ -37,6 +38,6 @@ Everything here is planned and not built.
 | Document control | Value |
 | --- | --- |
 | Status | Planning |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.4 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-26T11:36:36+00:00 |
+| Last edited | 2027-01-02T00:15:27+00:00 |

@@ -1,6 +1,6 @@
 # Implemented features
 
-Version 0.3.0-dev, in development. There is no release.
+Version 0.3.1-dev, in development. The walk-through runs on test phones with Android 11, 13, 14, 16 and 17. There is no release.
 
 | Feature | How it is tested | Known limits |
 | --- | --- | --- |
@@ -25,11 +25,13 @@ Version 0.3.0-dev, in development. There is no release.
 | All photos, only some, or none | Walk-through of each | |
 | Text twice as large, and words for every button | Walk-through that fails when a button has no words | Not tried with a screen reader by a person |
 | Large jobs, such as moving 5,000 photos | A test restores 2,100 photos in two parts, and stops halfway | Android asks once for every 2,000. More than 500 can't be shared at once |
+| Keyboard: moving around, opening, picking, the menu of an album, and keys in a photo | A test that never touches the screen | The place of the keyboard is hard to see on a photo. In a larger photo the keys can't move the picture |
+| Damaged, empty, mislabeled and very large files | A test opens eleven of them, and checks that no file changed | A picture that can't be shown is an empty colored square between the photos |
 | No internet permission | Check on every finished APK, with its own tests | |
 
 | Document control | Value |
 | --- | --- |
 | Status | In development |
-| Internal document revision | rev.5 |
+| Internal document revision | rev.6 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-26T11:36:36+00:00 |
+| Last edited | 2027-01-02T00:15:27+00:00 |

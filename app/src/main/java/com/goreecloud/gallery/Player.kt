@@ -124,7 +124,7 @@ private suspend fun still(context: Context, uri: Uri, at: Long): Bitmap? = withC
 @Composable
 fun PlayerPage(
     uri: Uri, title: String, detail: String, choices: Choices, change: ((Choices) -> Choices) -> Unit,
-    onBack: () -> Unit, onShare: (() -> Unit)?, onTrash: (() -> Unit)?, saveFrame: (suspend (Bitmap, Long) -> Unit)?,
+    onBack: () -> Unit, onShare: (() -> Unit)?, onTrash: (() -> Unit)?, saveFrame: (suspend (Bitmap?, Long) -> Unit)?,
 ) = GalleryTheme(dark = true) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -173,6 +173,8 @@ fun PlayerPage(
     fun toggle() {
         if (film.isPlaying) { film.pause(); wanted = false } else {
             if (film.playbackState == Player.STATE_ENDED) film.seekTo(0)
+            // After a problem, Play tries once more.
+            if (film.playerError != null) { problem = null; film.prepare() }
             film.play(); wanted = true
         }
     }
@@ -258,7 +260,7 @@ fun PlayerPage(
                     if (saveFrame != null) Tool(Glyphs.Frame, null, "Save frame", null, Modifier.weight(1f)) {
                         film.pause(); wanted = false
                         val spot = film.currentPosition
-                        scope.launch { still(context, uri, spot)?.let { saveFrame(it, spot) } }
+                        scope.launch { saveFrame(still(context, uri, spot), spot) }
                     }
                 }
             }

@@ -57,6 +57,7 @@ abstract class Stage {
     protected abstract fun prepare()
 
     protected fun allowAll() {
+        if (android.os.Build.VERSION.SDK_INT < 33) { shell("pm grant ${app.packageName} android.permission.READ_EXTERNAL_STORAGE"); return }
         shell("pm grant ${app.packageName} android.permission.READ_MEDIA_IMAGES")
         shell("pm grant ${app.packageName} android.permission.READ_MEDIA_VIDEO")
     }

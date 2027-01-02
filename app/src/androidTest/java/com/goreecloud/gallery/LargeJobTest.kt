@@ -43,7 +43,7 @@ class LargeJobTest : Stage() {
     }
 
     @Test fun restoringMoreThanOneQuestionHolds() {
-        open(); tap("Choose only some photos"); tap("Continue"); find(By.text("Show me three short tips")).click(); tap("Open my photos")
+        open(); tap(if (Library.someAllowed) "Choose only some photos" else "Not now"); tap("Continue"); find(By.text("Show me three short tips")).click(); tap("Open my photos")
         tap("Trash"); find(By.textStartsWith("%,d items".format(many))); tap("Restore all"); once("allow")
         // The first part is back. Android now asks about the rest.
         look(400) { true.takeIf { count() == Library.ONE_QUESTION } }; assertEquals(Library.ONE_QUESTION, count())

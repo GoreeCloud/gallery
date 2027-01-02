@@ -240,7 +240,7 @@ private fun Picture(tile: Tile, block: Block.Tiles, columns: Int, zone: ZoneId, 
     val shape = RoundedCornerShape(topStart = if (start) 26.dp else 12.dp, topEnd = if (end) 26.dp else 12.dp, bottomEnd = 12.dp, bottomStart = 12.dp)
     val words = spoken(item, zone)
     Box(
-        Modifier.clip(shape).background(Paint.tint).clickable(onClick = onClick).semantics {
+        Modifier.clip(shape).background(Paint.tint).onSpace(deeds.onHold?.let { hold -> { if (deeds.choosing) deeds.onPick(item) else hold(item) } }).clickable(onClick = onClick).semantics {
             contentDescription = words
             if (deeds.choosing) selected = on
             deeds.onHold?.let { hold -> onLongClick("Select") { hold(item); true } }

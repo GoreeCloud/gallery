@@ -2,6 +2,14 @@
 
 There is no release.
 
+## Unreleased, 0.3.1-dev
+- A keyboard works in photos and albums. In a photo, left and right show the next one, Enter makes it larger, I shows the details, F gives it a heart and Delete asks to move it to Trash. Space picks a photo or opens the menu of an album.
+- Gallery says so when a frame of a video can't be saved. Before, nothing happened.
+- Play tries again after a video could not be played.
+- Security problems go to GoreeCloud Support, like those of every GoreeCloud app.
+- The check on every finished APK allows one to eight widgets. Gallery has three.
+- Every phone test also runs on Android 11, 13 and 17. New tests use damaged files and a keyboard.
+
 ## Unreleased, 0.3.0-dev
 - Press and hold an album for a menu: pin, share, select, rename, change cover, move photos, archive, details and delete.
 - Keep holding and drag to put an album in another place. Pinned albums stay first.
@@ -34,6 +42,6 @@ There is no release.
 | Document control | Value |
 | --- | --- |
 | Status | In development |
-| Internal document revision | rev.5 |
+| Internal document revision | rev.6 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-26T11:36:36+00:00 |
+| Last edited | 2027-01-02T00:15:27+00:00 |

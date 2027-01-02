@@ -6,7 +6,7 @@ A native Android gallery for viewing, finding, organizing and safely sharing the
 
 It is free and open source, and it needs no account. There are no ads, trackers or paid features.
 
-> **In development.** The first version can be built and is tested on emulators with made-up pictures. There is no release yet. [What works](docs/IMPLEMENTED%20FEATURES.md) and what does not is listed honestly.
+> **In development.** The first version can be built and is tested on emulators with Android 11 to 17 and made-up pictures. There is no release yet. [What works](docs/IMPLEMENTED%20FEATURES.md) and what does not is listed honestly.
 
 ## What works now
 
@@ -17,6 +17,7 @@ It is free and open source, and it needs no account. There are no ads, trackers 
 - Press and hold an album to pin, share, rename, archive, move or delete it, or drag it to another place
 - Choosing photos for other apps
 - Three home screen widgets: On This Day, Album Frame and Favorites. A new one stays covered until you tap it
+- Works with a keyboard too
 - Setup in three steps, three short tips, light and dark
 
 ## What will set it apart
@@ -69,6 +70,6 @@ python3 ci/check_apk.py "$ANDROID_HOME/build-tools/36.0.0/aapt2" app/build/outpu
 | Document control | Value |
 | --- | --- |
 | Status | In development |
-| Internal document revision | rev.5 |
+| Internal document revision | rev.6 |
 | External document version | 1.0.0 |
-| Last edited | 2026-12-26T11:36:36+00:00 |
+| Last edited | 2027-01-02T00:15:27+00:00 |

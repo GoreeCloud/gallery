@@ -40,9 +40,9 @@ class CheckApk(unittest.TestCase):
         self.assertEqual(problems(bad), ["Other apps can open x.Y"])
 
     def test_widgets(self):
-        self.assertEqual(problems(manifest(widgets=5)), [])
-        for number in (0, 6):
-            self.assertEqual(problems(manifest(widgets=number)), [f"An app has one to five widgets, not {number}"])
+        self.assertEqual(problems(manifest(widgets=8)), [])
+        for number in (0, 9):
+            self.assertEqual(problems(manifest(widgets=number)), [f"An app has one to eight widgets, not {number}"])
 
     def test_other_rules(self):
         self.assertIn("Plain web traffic is not switched off", problems(manifest(clear="true")))

@@ -12,6 +12,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -41,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -51,14 +53,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -67,6 +80,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.exifinterface.media.ExifInterface
@@ -131,18 +145,44 @@ fun ViewerPage(
     val item = items[pages.currentPage.coerceAtMost(items.lastIndex)]
     BackHandler(details) { details = false }
 
+    // Keys work while the photo itself has the focus. Someone with a keyboard gets it there right away, and a finger changes nothing.
+    val keys = LocalInputModeManager.current
+    val focus = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    var larger by remember { mutableIntStateOf(0) }
+    LaunchedEffect(item.key, keys.inputMode) { if (keys.inputMode == InputMode.Keyboard) runCatching { focus.requestFocus() } }
+    fun press(e: KeyEvent): Boolean {
+        val turn = e.key == Key.DirectionLeft || e.key == Key.DirectionRight
+        // Holding an arrow goes on through the photos. Every other key counts once.
+        if (e.type != KeyEventType.KeyDown || (!turn && e.nativeKeyEvent.repeatCount > 0)) return false
+        when (e.key) {
+            Key.DirectionLeft, Key.DirectionRight -> {
+                val next = pages.targetPage + if ((e.key == Key.DirectionRight) != rtl) 1 else -1
+                if (next in items.indices) { zoomed = false; scope.launch { pages.animateScrollToPage(next) } }
+            }
+            Key.Enter, Key.NumPadEnter, Key.Spacebar -> if (item.video) return false else larger++
+            Key.I -> { details = !details; bars = true }
+            Key.F -> onFavorite(item)
+            Key.Delete -> onTrash(item)
+            else -> return false
+        }
+        return true
+    }
+
     Box(Modifier.fillMaxSize().background(Paint.canvas)) {
-        HorizontalPager(pages, Modifier.fillMaxSize(), key = { items.getOrNull(it)?.let { m -> "${m.id}${m.video}" } ?: it }, userScrollEnabled = !zoomed, beyondViewportPageCount = 0) { page ->
+        HorizontalPager(pages, Modifier.fillMaxSize().onKeyEvent(::press), key = { items.getOrNull(it)?.let { m -> "${m.id}${m.video}" } ?: it }, userScrollEnabled = !zoomed, beyondViewportPageCount = 0) { page ->
             val shown = items.getOrNull(page) ?: return@HorizontalPager
+            val here = if (page == pages.currentPage) Modifier.focusRequester(focus) else Modifier
             Box(Modifier.fillMaxSize().padding(bottom = if (details) 360.dp else 0.dp)) {
                 if (shown.video) {
                     AsyncImage(Thumb(shown), spoken(shown, zone), Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                     Box(
                         Modifier.align(Alignment.Center).size(76.dp).clip(RoundedCornerShape(38.dp)).background(Paint.brand)
-                            .clickable(role = Role.Button) { onPlay(shown) }.semantics { contentDescription = "Play video" },
+                            .then(here).clickable(role = Role.Button) { onPlay(shown) }.semantics { contentDescription = "Play video" },
                         Alignment.Center,
                     ) { Icon(Glyphs.Play, null, Modifier.size(32.dp), Paint.onBrand) }
-                } else ZoomPicture(shown.uri, shown.changed, spoken(shown, zone), onTap = { bars = !bars }, onUp = { details = true; bars = true }, onDown = { if (details) details = false }, onZoom = { if (page == pages.currentPage) zoomed = it })
+                } else ZoomPicture(shown.uri, shown.changed, spoken(shown, zone), onTap = { bars = !bars }, onUp = { details = true; bars = true }, onDown = { if (details) details = false }, onZoom = { if (page == pages.currentPage) zoomed = it }, modifier = here, larger = larger)
             }
         }
 
@@ -206,9 +246,9 @@ private fun Fact(name: String, value: String) {
     }
 }
 
-/** One photo. Two fingers or two taps make it larger, and one finger then moves it. */
+/** One photo. Two fingers or two taps make it larger, and one finger then moves it. A new number in [larger] does the same as two taps. */
 @Composable
-fun ZoomPicture(uri: Uri, version: Long, words: String, onTap: () -> Unit, onUp: () -> Unit = {}, onDown: () -> Unit = {}, onZoom: (Boolean) -> Unit = {}) {
+fun ZoomPicture(uri: Uri, version: Long, words: String, onTap: () -> Unit, onUp: () -> Unit = {}, onDown: () -> Unit = {}, onZoom: (Boolean) -> Unit = {}, modifier: Modifier = Modifier, larger: Int = 0) {
     var scale by remember(uri) { mutableFloatStateOf(1f) }
     var shift by remember(uri) { mutableStateOf(Offset.Zero) }
     var space by remember { mutableStateOf(IntSize.Zero) }
@@ -233,8 +273,11 @@ fun ZoomPicture(uri: Uri, version: Long, words: String, onTap: () -> Unit, onUp:
         scope.launch { animate(0f, 1f) { t, _ -> apply(from + (size - from) * t, old + (goal - old) * t) } }
     }
 
+    val asked = remember(uri) { larger }
+    LaunchedEffect(larger) { if (larger != asked) jump(if (scale > 1.01f) 1f else 2.5f, Offset(space.width / 2f, space.height / 2f)) }
+
     Box(
-        Modifier.fillMaxSize().onSizeChanged { space = it }
+        modifier.fillMaxSize().focusable().onSizeChanged { space = it }
             .pointerInput(uri) {
                 detectTapGestures(onTap = { onTap() }, onDoubleTap = { spot -> jump(if (scale > 1.01f) 1f else 2.5f, spot) })
             }
